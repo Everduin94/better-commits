@@ -456,6 +456,7 @@ Use CLI flags to pass commit values directly instead of answering prompts.
 
 - Use `--no-interactive` to skip prompts, confirmation, and editor flows. This is the recommended mode for OpenCode, Claude Code, and other coding agents.
 - Use `--dry-run` to validate the generated `git commit` command without creating a commit.
+- Use `--json` to print one JSON document instead of terminal output. See [JSON Output](#json-output).
 - Supported commit field flags: `--type`, `--scope`, `--title`, `--body`, `--ticket`, `--closes`, `--deprecates`, `--breaking-title`, `--breaking-body`, `--deprecates-title`, `--deprecates-body`, `--custom-footer`, `--trailer`.
 - Supported branch field flags: `--user`, `--type`, `--scope`, `--description`, `--ticket`, `--branch-version`, `--checkout`.
 - Values like ticket, scope, and type will still attempt to be inferred where possible when using `--no-interactive`
@@ -467,6 +468,41 @@ better-commits --no-interactive --dry-run --type feat --scope cli --title "add p
 
 better-branch --no-interactive --type feat --scope cli --ticket TAC-123 --description "add parser" --checkout worktree
 ```
+
+### JSON Output
+
+`--json` (both commands) writes one JSON document to stdout for another CLI or agent to pipe into.
+
+Everything a human reads — prompts, logs, the commit preview, `git`'s own output — goes to stderr, with or without `--json`. stdout only ever carries the document, so a pipe never has a prompt frame mixed into it.
+
+`--json` implies `--no-interactive`: a prompt session cannot be one document, so an explicit `--interactive` is an error.
+
+```sh
+better-commits --json --type feat --scope cli --title "add parser" | jq -r '.result.sha'
+```
+
+```jsonc
+{
+  "schema_version": 1,
+  "tool": "better-commits", // or "better-branch"
+  "command": "commit", // or "branch"
+  "version": "1.26.1",
+  "ok": true,
+  "dry_run": false,
+  "error": null, // message when ok is false
+  "state": {/* the resolved commit/branch state */},
+  "result": {
+    "message": "feat(cli): add parser",
+    "git_command": "git commit -m \"feat(cli): add parser\"",
+    "committed": true,
+    "sha": "abc1234",
+    "branch": "main",
+    "output": "[main abc1234] feat(cli): add parser",
+  },
+}
+```
+
+`better-branch` returns `branch`, `checkout`, `worktree_path`, `created`, `git_command` and `output` instead. `state` and `result` are `null` when the run fails before they exist, and a failed run exits non-zero. `--help` prints to stdout, because the help text is the output that invocation asked for; `--version` and every other human line goes to stderr.
 
 ---
 
