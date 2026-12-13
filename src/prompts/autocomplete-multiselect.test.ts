@@ -73,7 +73,9 @@ describe("autocompleteMultiselect", () => {
     prompt._setUserInput("src");
     prompt.rl = createReadLine("src ");
 
-    expect(prompt._isActionKey(" ", { name: "space", sequence: " " } as Key)).toBe(true);
+    expect(
+      prompt._isActionKey(" ", { name: "space", sequence: " " } as Key),
+    ).toBe(true);
 
     prompt.onKeypress(" ", { name: "space", sequence: " " } as Key);
 

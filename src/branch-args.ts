@@ -26,12 +26,7 @@ const BRANCH_OPTIONS = [
 
 const GIT_OPTIONS = ["git-dir", "work-tree"] as const;
 
-const BOOLEAN_FLAGS = [
-  "interactive",
-  "dry-run",
-  "help",
-  "version",
-] as const;
+const BOOLEAN_FLAGS = ["interactive", "dry-run", "help", "version"] as const;
 
 class BranchFlags {
   #runtime: ParsedRuntimeFlags;
@@ -96,10 +91,7 @@ export function parse_branch_runtime_flags(argv: string[]): ParsedRuntimeFlags {
     }
   });
 
-  const git_options = get_git_options(
-    parsed["git-dir"],
-    parsed["work-tree"],
-  );
+  const git_options = get_git_options(parsed["git-dir"], parsed["work-tree"]);
 
   return {
     help: parsed["help"] === true,

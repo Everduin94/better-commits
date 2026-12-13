@@ -59,22 +59,24 @@ describe("FilePromptCache", () => {
     );
   });
 
-  it.each([["null", "null"], ["an array", "[1,2,3]"], ["a string", '"oops"'], ["a number", "42"]])(
-    "resets the cache when the parsed JSON is %s",
-    async (_label, raw) => {
-      mocked.readFileSync.mockReturnValue(raw);
+  it.each([
+    ["null", "null"],
+    ["an array", "[1,2,3]"],
+    ["a string", '"oops"'],
+    ["a number", "42"],
+  ])("resets the cache when the parsed JSON is %s", async (_label, raw) => {
+    mocked.readFileSync.mockReturnValue(raw);
 
-      const { FilePromptCache } = await import("./prompt-cache");
-      const cache = new FilePromptCache();
+    const { FilePromptCache } = await import("./prompt-cache");
+    const cache = new FilePromptCache();
 
-      expect(cache.get("foo")).toBeUndefined();
-      expect(mocked.writeFileSync).toHaveBeenCalledWith(
-        expect.any(String),
-        JSON.stringify({}, null, "\t"),
-        { mode: 0o600 },
-      );
-    },
-  );
+    expect(cache.get("foo")).toBeUndefined();
+    expect(mocked.writeFileSync).toHaveBeenCalledWith(
+      expect.any(String),
+      JSON.stringify({}, null, "\t"),
+      { mode: 0o600 },
+    );
+  });
 
   it("rethrows unexpected read errors", async () => {
     const error = new Error("permission denied");

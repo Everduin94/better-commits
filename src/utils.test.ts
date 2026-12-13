@@ -59,10 +59,9 @@ describe("load_setup", () => {
     const home = "/home/test";
     vi.stubEnv("HOME", home);
     mocked.existsSync.mockImplementation((file_path) =>
-      [
-        `${home}/.better-commits.json`,
-        "/repo/.better-commits.json",
-      ].includes(String(file_path)),
+      [`${home}/.better-commits.json`, "/repo/.better-commits.json"].includes(
+        String(file_path),
+      ),
     );
     mocked.readFileSync.mockImplementation((file_path) => {
       if (String(file_path) === "/repo/.better-commits.json") {
@@ -83,10 +82,9 @@ describe("load_setup", () => {
     const home = "/home/test";
     vi.stubEnv("HOME", home);
     mocked.existsSync.mockImplementation((file_path) =>
-      [
-        `${home}/.better-commits.jsonc`,
-        "/repo/.better-commits.jsonc",
-      ].includes(String(file_path)),
+      [`${home}/.better-commits.jsonc`, "/repo/.better-commits.jsonc"].includes(
+        String(file_path),
+      ),
     );
     mocked.readFileSync.mockImplementation((file_path) => {
       if (String(file_path) === "/repo/.better-commits.jsonc") {
@@ -146,13 +144,38 @@ describe("load_setup", () => {
     expect(result.config.confirm_commit).toBe(false);
   });
 
+  it("reports an invalid config with its dotted path and exits", async () => {
+    const home = "/home/test";
+    vi.stubEnv("HOME", home);
+    mocked.existsSync.mockImplementation(
+      (file_path) => `${home}/.better-commits.jsonc` === String(file_path),
+    );
+    mocked.readFileSync.mockReturnValue(
+      JSON.stringify({ commit_scope: { max_items: 0 } }),
+    );
+    const exit = vi.spyOn(process, "exit").mockImplementation((code): never => {
+      throw new Error(`exit ${code}`);
+    });
+
+    const { load_setup } = await import("./utils");
+
+    expect(() => load_setup()).toThrow("exit 0");
+
+    expect(mocked.error).toHaveBeenCalledWith(
+      expect.stringContaining("Invalid Configuration"),
+    );
+    expect(exit).toHaveBeenCalledWith(0);
+    exit.mockRestore();
+  });
+
   it("writes the JSONC template when no config exists", async () => {
     const home = "/home/test";
     vi.stubEnv("HOME", home);
     mocked.existsSync.mockReturnValue(false);
 
     const { load_setup, CONFIG_FILE_NAME } = await import("./utils");
-    const { DEFAULT_CONFIG_TEMPLATE } = await import("./default-config-template");
+    const { DEFAULT_CONFIG_TEMPLATE } =
+      await import("./default-config-template");
     const result = load_setup();
 
     expect(result.config_source).toBe("none");

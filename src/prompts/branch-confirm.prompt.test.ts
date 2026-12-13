@@ -392,11 +392,9 @@ describe("BranchConfirmPrompt", () => {
       stdout: "",
       stderr: "fatal: 'feat/a..b' is not a valid branch name",
     });
-    const exit = vi
-      .spyOn(process, "exit")
-      .mockImplementation((code): never => {
-        throw new Error(`exit ${code}`);
-      });
+    const exit = vi.spyOn(process, "exit").mockImplementation((code): never => {
+      throw new Error(`exit ${code}`);
+    });
     const { BranchConfirmPrompt } = await import("./branch-confirm.prompt");
     const config = parse(Config, {});
     const branch_state = parse(BranchState, {
@@ -419,11 +417,9 @@ describe("BranchConfirmPrompt", () => {
     mocked.execFileSync.mockImplementation(() => {
       throw new Error("checkout failed");
     });
-    const exit = vi
-      .spyOn(process, "exit")
-      .mockImplementation((code): never => {
-        throw new Error(`exit ${code}`);
-      });
+    const exit = vi.spyOn(process, "exit").mockImplementation((code): never => {
+      throw new Error(`exit ${code}`);
+    });
     const { BranchConfirmPrompt } = await import("./branch-confirm.prompt");
     const config = parse(Config, {});
     const branch_state = parse(BranchState, {
@@ -448,11 +444,9 @@ describe("BranchConfirmPrompt", () => {
     mocked.execFileSync.mockImplementation(() => {
       throw new Error("worktree failed");
     });
-    const exit = vi
-      .spyOn(process, "exit")
-      .mockImplementation((code): never => {
-        throw new Error(`exit ${code}`);
-      });
+    const exit = vi.spyOn(process, "exit").mockImplementation((code): never => {
+      throw new Error(`exit ${code}`);
+    });
     const { BranchConfirmPrompt } = await import("./branch-confirm.prompt");
     const config = parse(Config, {
       worktrees: { base_path: "../worktrees" },
