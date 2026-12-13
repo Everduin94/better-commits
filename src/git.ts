@@ -7,7 +7,7 @@ import { flags } from "./args";
 const porcelain_states = ["M", "T", "R", "D", "A", "C"];
 
 export function git_status(): { index: string[]; work_tree: string[] } {
-  let status = "";
+  let status: string;
   try {
     status = execSync(`git ${flags.git_args} status --porcelain`, {
       stdio: "pipe",

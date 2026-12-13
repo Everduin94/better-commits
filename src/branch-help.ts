@@ -63,7 +63,9 @@ export function print_help_text(
       )
         .toString()
         .trim() || "(none)";
-  } catch {}
+  } catch {
+    // Not a git repository (or git missing): the branch column stays "(none)".
+  }
 
   const inferred_type =
     infer_type_from_git(config.commit_type.options, branch_flags.git_options) ||
