@@ -9,7 +9,7 @@ demos/
   run.sh              # render every tape, or the ones you name
   tapes/*.tape        # one file per demo, this is where you edit
   lib/sandbox.sh      # the disposable repo the tapes commit into
-  out/                # rendered mp4 + gif, ignored by git
+  out/                # rendered mp4 + webm, ignored by git
 ```
 
 ## Setup
@@ -33,8 +33,41 @@ Or `npm run demo`. The finished files are printed at the end and land in `demos/
 
 ```
 demos/out/better-commits.mp4
-demos/out/better-commits.gif
+demos/out/better-commits.webm
 ```
+
+## Background
+
+The recording and the background are separate things. A tape draws the terminal window — rounded
+corners, a window bar — on a flat magenta screen, and `run.sh` keys that screen out and drops the
+window on whatever background it was given. Nothing about the video's background is baked into the
+tape, so it can be changed without re-recording:
+
+```sh
+./demos/run.sh better-commits                                   # the default, #1e1e2e → #3b2e58
+BACKGROUND_FROM=#11111b BACKGROUND_TO=#4c3a7a ./demos/run.sh
+GRADIENT_ANGLE=90 ./demos/run.sh                                # top to bottom instead of diagonal
+BACKGROUND=solid BACKGROUND_FROM=#1e1e2e ./demos/run.sh         # one flat colour
+BACKGROUND=none ./demos/run.sh                                  # keep the tape's own magenta screen
+FRAME_WIDTH=1280 FRAME_HEIGHT=720 ./demos/run.sh                # smaller canvas
+```
+
+What VHS itself gives you, if you would rather do it in the tape:
+
+| Setting                                                    | What it does                                                                      |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `Set Margin <px>`                                          | room around the window                                                            |
+| `Set MarginFill "#rrggbb"`                                 | the colour (or a `.png`, in recent builds) in that room — one colour, no gradient |
+| `Set BorderRadius <px>`                                    | rounded window corners                                                            |
+| `Set WindowBar Colorful\|ColorfulRight\|Rings\|RingsRight` | traffic lights, macOS style                                                       |
+| `Set WindowBarSize <px>`                                   | height of that bar                                                                |
+| `Set Padding <px>`                                         | room between the window edge and the text                                         |
+| `Set Theme "<name>"`                                       | `vhs themes` lists them; the terminal's own colours                               |
+| `Set Columns`/`Set Rows`                                   | the terminal size in character cells                                              |
+
+A gradient is the one thing VHS cannot draw, which is why `run.sh` composites it with `ffmpeg`.
+If you change `Set Margin` or `Set BorderRadius` in a tape, change `WINDOW_MARGIN` /
+`WINDOW_RADIUS` in `run.sh` to match — they have to agree for the mask to line up.
 
 ## Add a demo
 

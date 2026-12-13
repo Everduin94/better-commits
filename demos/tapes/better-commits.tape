@@ -3,9 +3,9 @@
 # Render it from the repository root, not from this folder:
 #   ./demos/run.sh better-commits
 #
-# Output is a video plus a gif, both ignored by git.
-Output demos/out/better-commits.mp4
-Output demos/out/better-commits.gif
+# The tape writes to demos/out/.raw/: run.sh composites that onto the gradient background and writes
+# demos/out/better-commits.mp4 + .webm, so the background is not baked into the recording.
+Output demos/out/.raw/better-commits.mp4
 
 Require node
 Require git
@@ -14,14 +14,21 @@ Require git
 Set Shell bash
 Set FontSize 18
 Set Columns 130
-Set Rows 26
+Set Rows 30
 Set Padding 18
-Set Margin 24
-Set MarginFill "#1e1e2e"
-Set BorderRadius 8
+
+# A terminal window: rounded corners, a window bar, and room around it.
+# The margin is magenta and not a theme colour, so run.sh can key exactly that out and drop the
+# window onto a background of its choosing.
+Set Margin 48
+Set MarginFill "#ff00ff"
+Set BorderRadius 12
+Set WindowBar Colorful
+Set WindowBarSize 34
+
 Set Theme "Catppuccin Mocha"
 Set Framerate 30
-Set TypingSpeed 70ms
+Set TypingSpeed 90ms
 
 # A neutral prompt, so the tape reads the same on every machine.
 Env PS1 "$ "
@@ -35,59 +42,60 @@ Type "cd /tmp/better-commits-vhs/repo"
 Enter
 Type "export PATH=/tmp/better-commits-vhs/bin:$PATH"
 Enter
-Sleep 300ms
+Sleep 400ms
 Ctrl+L
-Sleep 300ms
+Sleep 400ms
 Show
 
 # The demo itself.
 Type "bcommits"
-Sleep 300ms
-Enter
-Sleep 1s
-
-# Git status: stage everything that is not staged yet.
-Ctrl+a
-Sleep 400ms
-Enter
-Sleep 600ms
-
-# Commit type: the list is filtered as you type.
-Type "fix"
-Sleep 400ms
-Enter
-Sleep 500ms
-
-# Scope: app, the default.
-Enter
-Sleep 500ms
-
-# Ticket.
-Type "142"
-Sleep 400ms
-Enter
-Sleep 500ms
-
-# Title.
-Type@40ms "guard login against repeated attempts"
-Sleep 500ms
-Enter
-Sleep 500ms
-
-# Body.
-Type@40ms "Limit each account to five attempts a minute."
-Sleep 500ms
-Enter
-Sleep 500ms
-
-# Footer: none this time.
-Enter
-Sleep 600ms
-
-# Preview, then confirm.
+Sleep 800ms
 Enter
 Sleep 2s
 
-Type "git log -1 --stat"
+# Git status: stage everything that is not staged yet.
+Ctrl+a
+Sleep 900ms
+Enter
+Sleep 1.5s
+
+# Commit type: the list is filtered as you type.
+Type "fix"
+Sleep 900ms
+Enter
+Sleep 1.5s
+
+# Scope: app, the default.
+Enter
+Sleep 1.5s
+
+# Ticket.
+Type "142"
+Sleep 900ms
+Enter
+Sleep 1.5s
+
+# Title.
+Type@50ms "guard login against repeated attempts"
+Sleep 1s
+Enter
+Sleep 1.5s
+
+# Body.
+Type@50ms "Limit each account to five attempts a minute."
+Sleep 1s
+Enter
+Sleep 1.5s
+
+# Footer: none this time.
+Enter
+Sleep 1.8s
+
+# Preview, then confirm.
 Enter
 Sleep 3s
+
+Type "git log -1 --stat"
+Sleep 600ms
+Enter
+Sleep 5s
