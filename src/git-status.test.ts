@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+/** log.ts hands clack stderr, so every human line carries it. */
+const STDERR = { output: process.stderr };
+
 const mocked = vi.hoisted(() => ({
   success: vi.fn(),
   error: vi.fn(),
@@ -59,9 +62,11 @@ describe("git_status", () => {
     expect(git_status()).toEqual({ index: [], work_tree: [] });
     expect(mocked.error).toHaveBeenCalledWith(
       expect.stringContaining("Failed to git status"),
+      STDERR,
     );
     expect(mocked.error).toHaveBeenCalledWith(
       expect.stringContaining("not a git repository"),
+      STDERR,
     );
   });
 });
@@ -84,7 +89,10 @@ describe("git_add", () => {
       "git  add src/args.ts src/git.ts",
       { stdio: "pipe" },
     );
-    expect(mocked.success).toHaveBeenCalledWith("Changes successfully staged");
+    expect(mocked.success).toHaveBeenCalledWith(
+      "Changes successfully staged",
+      STDERR,
+    );
   });
 
   it("does nothing when there is no file to stage", async () => {
@@ -105,7 +113,10 @@ describe("git_add", () => {
 
     git_add(["src/args.ts"]);
 
-    expect(mocked.error).toHaveBeenCalledWith("Failed to stage changes");
+    expect(mocked.error).toHaveBeenCalledWith(
+      "Failed to stage changes",
+      STDERR,
+    );
     expect(mocked.success).not.toHaveBeenCalled();
   });
 });

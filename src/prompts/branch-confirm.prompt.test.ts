@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parse } from "valibot";
 import { BranchState, Config } from "../valibot-state";
 
+/** log.ts hands clack stderr, so every human line carries it. */
+const STDERR = { output: process.stderr };
+
 /**
  * POSIX single-quote shell escaping: wrap the value in single quotes and
  * replace every embedded `'` with the `'\''` close-escape-reopen sequence.
@@ -13,11 +16,14 @@ const sq = (value: string): string => `'${value.replaceAll("'", `'\\''`)}'`;
 const mocked = vi.hoisted(() => ({
   dry_run: true,
   git_options: [] as string[],
+  json: false,
   execFileSync: vi.fn(),
   execSync: vi.fn(),
   spawnSync: vi.fn(),
   info: vi.fn(),
   error: vi.fn(),
+  emit_json: vi.fn(),
+  exit_json: vi.fn(),
 }));
 
 vi.mock("child_process", () => ({
@@ -29,7 +35,7 @@ vi.mock("child_process", () => ({
 vi.mock("@clack/prompts", () => ({
   log: {
     info: mocked.info,
-    warning: vi.fn(),
+    warn: vi.fn(),
     error: mocked.error,
   },
 }));
@@ -63,6 +69,15 @@ vi.mock("../utils", async () => {
   };
 });
 
+vi.mock("../json-output", () => ({
+  is_json_mode: () => mocked.json,
+  emit_json: mocked.emit_json,
+  exit_with_json: (payload: unknown, code: number) => {
+    mocked.exit_json(payload, code);
+    throw new Error(`exit ${code}`);
+  },
+}));
+
 describe("BranchConfirmPrompt", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -70,6 +85,9 @@ describe("BranchConfirmPrompt", () => {
 
   beforeEach(() => {
     mocked.dry_run = true;
+    mocked.json = false;
+    mocked.emit_json.mockReset();
+    mocked.exit_json.mockReset();
     mocked.git_options = [];
     mocked.execFileSync.mockReset();
     mocked.execFileSync.mockImplementation((_file, args: string[]) => {
@@ -122,6 +140,7 @@ describe("BranchConfirmPrompt", () => {
     );
     expect(mocked.info).toHaveBeenCalledWith(
       "Dry run: git worktree add -b feat/TAC-123-cli-add-parser ../worktrees/repo-TAC-123-add-parser",
+      STDERR,
     );
   });
 
@@ -155,12 +174,15 @@ describe("BranchConfirmPrompt", () => {
     expect(mocked.execFileSync).toHaveBeenCalledTimes(1);
     expect(mocked.info).toHaveBeenCalledWith(
       `Dry run: echo pre ${sq("TAC-123")}`,
+      STDERR,
     );
     expect(mocked.info).toHaveBeenCalledWith(
       "Dry run: git checkout -b feat/TAC-123-cli-add-parser",
+      STDERR,
     );
     expect(mocked.info).toHaveBeenCalledWith(
       `Dry run: echo post ${sq("feat")}/${sq("TAC-123")}`,
+      STDERR,
     );
 
     // branch checkout (not worktree), so worktree hooks are not selected/rendered
@@ -210,10 +232,12 @@ describe("BranchConfirmPrompt", () => {
 
     expect(mocked.info).toHaveBeenCalledWith(
       `Dry run: echo worktree-pre ${sq("TAC-123")}`,
+      STDERR,
     );
     // scope was never set, so the template renders to a quoted empty string
     expect(mocked.info).toHaveBeenCalledWith(
       `Dry run: echo worktree-post [${sq("")}]`,
+      STDERR,
     );
   });
 
@@ -242,6 +266,7 @@ describe("BranchConfirmPrompt", () => {
 
     expect(mocked.info).toHaveBeenCalledWith(
       `Dry run: echo worktree-pre ${sq(malicious)}`,
+      STDERR,
     );
   });
 
@@ -276,7 +301,7 @@ describe("BranchConfirmPrompt", () => {
     expect(mocked.execSync).toHaveBeenCalledWith(
       `runScript(${sq("TAC-123")})`,
       {
-        stdio: "inherit",
+        stdio: ["inherit", 2, 2],
       },
     );
     expect(mocked.execSync).not.toHaveBeenCalledWith(
@@ -286,13 +311,14 @@ describe("BranchConfirmPrompt", () => {
     expect(mocked.execSync).not.toHaveBeenCalledWith(
       `echo post ${sq("TAC-123")}`,
       {
-        stdio: "inherit",
+        stdio: ["inherit", 2, 2],
       },
     );
     expect(mocked.error).toHaveBeenCalledWith(
       expect.stringContaining(
         `Something went wrong when executing pre-commands: runScript(${sq("TAC-123")})`,
       ),
+      STDERR,
     );
   });
 
@@ -323,7 +349,7 @@ describe("BranchConfirmPrompt", () => {
 
     // Unknown token is not an exact known form, so it stays untouched.
     expect(mocked.execSync).toHaveBeenCalledWith("runScript({{TIKCET}})", {
-      stdio: "inherit",
+      stdio: ["inherit", 2, 2],
     });
   });
 
@@ -352,7 +378,7 @@ describe("BranchConfirmPrompt", () => {
 
     expect(mocked.execSync).toHaveBeenCalledWith(
       "echo {{ticket}} {{ TICKET }}",
-      { stdio: "inherit" },
+      { stdio: ["inherit", 2, 2] },
     );
   });
 
@@ -382,7 +408,7 @@ describe("BranchConfirmPrompt", () => {
         "-b",
         "feat/safe-branch",
       ],
-      { stdio: "inherit" },
+      { stdio: ["inherit", 2, 2] },
     );
   });
 
@@ -435,6 +461,7 @@ describe("BranchConfirmPrompt", () => {
     expect(exit).toHaveBeenCalledWith(1);
     expect(mocked.error).toHaveBeenCalledWith(
       "Failed to checkout branch 'feat/safe-branch'",
+      STDERR,
     );
     exit.mockRestore();
   });
@@ -464,7 +491,172 @@ describe("BranchConfirmPrompt", () => {
     expect(exit).toHaveBeenCalledWith(1);
     expect(mocked.error).toHaveBeenCalledWith(
       "Failed to create worktree '../worktrees/repo-safe-worktree'",
+      STDERR,
     );
     exit.mockRestore();
+  });
+});
+
+describe("BranchConfirmPrompt json output", () => {
+  beforeEach(() => {
+    mocked.json = true;
+    mocked.dry_run = false;
+    mocked.git_options = [];
+    mocked.info.mockReset();
+    mocked.error.mockReset();
+    mocked.emit_json.mockReset();
+    mocked.exit_json.mockReset();
+    mocked.execFileSync.mockReset();
+    mocked.execFileSync.mockImplementation((_file, args: string[]) => {
+      if (args.includes("show-ref")) throw new Error("branch missing");
+      return Buffer.from("Switched to a new branch\n");
+    });
+    mocked.spawnSync.mockReset();
+    // git check-ref-format echoes the name it accepted
+    mocked.spawnSync.mockImplementation((_file, args: string[]) => ({
+      status: 0,
+      stdout: args.at(-1),
+      stderr: "",
+    }));
+  });
+
+  it("emits the created branch and keeps the human line on the log", async () => {
+    const { BranchConfirmPrompt } = await import("./branch-confirm.prompt");
+    const config = parse(Config, {});
+    const branch_state = parse(BranchState, {
+      type: "feat",
+      scope: "cli",
+      ticket: "TAC-123",
+      description: "add-parser",
+      checkout: "branch",
+    });
+
+    await new BranchConfirmPrompt(config, branch_state, {} as never).run();
+
+    expect(mocked.emit_json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tool: "better-branch",
+        ok: true,
+        error: null,
+        state: expect.objectContaining({ ticket: "TAC-123" }),
+        result: {
+          branch: "feat/TAC-123-cli-add-parser",
+          checkout: "branch",
+          worktree_path: null,
+          created: true,
+          git_command: "git checkout -b feat/TAC-123-cli-add-parser",
+          output: "Switched to a new branch",
+        },
+      }),
+    );
+    expect(mocked.execFileSync).toHaveBeenNthCalledWith(
+      2,
+      "git",
+      ["checkout", "-b", "feat/TAC-123-cli-add-parser"],
+      { stdio: "pipe" },
+    );
+  });
+
+  it("reports an existing branch as not created", async () => {
+    mocked.execFileSync.mockImplementation(() => Buffer.from(""));
+    const { BranchConfirmPrompt } = await import("./branch-confirm.prompt");
+    const config = parse(Config, {});
+    const branch_state = parse(BranchState, {
+      type: "feat",
+      description: "add-parser",
+      checkout: "branch",
+    });
+
+    await new BranchConfirmPrompt(config, branch_state, {} as never).run();
+
+    expect(mocked.emit_json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ok: true,
+        result: expect.objectContaining({
+          branch: "feat/add-parser",
+          created: false,
+          git_command: "git checkout feat/add-parser",
+        }),
+      }),
+    );
+  });
+
+  it("emits a dry-run document without running checkout", async () => {
+    mocked.dry_run = true;
+    const { BranchConfirmPrompt } = await import("./branch-confirm.prompt");
+    const config = parse(Config, {});
+    const branch_state = parse(BranchState, {
+      type: "feat",
+      description: "add-parser",
+      checkout: "branch",
+    });
+
+    await new BranchConfirmPrompt(config, branch_state, {} as never).run();
+
+    expect(mocked.emit_json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ok: true,
+        dry_run: true,
+        result: expect.objectContaining({
+          created: true,
+          git_command: "git checkout -b feat/add-parser",
+        }),
+      }),
+    );
+    // only the show-ref probe ran
+    expect(mocked.execFileSync).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails the document when the branch name is invalid", async () => {
+    mocked.spawnSync.mockReturnValue({
+      status: 128,
+      stdout: "",
+      stderr: "fatal: 'bad name' is not a valid branch name",
+    });
+    const { BranchConfirmPrompt } = await import("./branch-confirm.prompt");
+    const config = parse(Config, {});
+    const branch_state = parse(BranchState, {
+      type: "feat",
+      description: "add-parser",
+      checkout: "branch",
+    });
+
+    await expect(
+      new BranchConfirmPrompt(config, branch_state, {} as never).run(),
+    ).rejects.toThrow("exit 1");
+
+    expect(mocked.exit_json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ok: false,
+        error: expect.stringContaining("[git-check-ref-format]"),
+      }),
+      1,
+    );
+  });
+
+  it("fails the document when git checkout fails", async () => {
+    mocked.execFileSync.mockImplementation((_file, args: string[]) => {
+      if (args.includes("show-ref")) throw new Error("branch missing");
+      throw new Error("checkout exploded");
+    });
+    const { BranchConfirmPrompt } = await import("./branch-confirm.prompt");
+    const config = parse(Config, {});
+    const branch_state = parse(BranchState, {
+      type: "feat",
+      description: "add-parser",
+      checkout: "branch",
+    });
+
+    await expect(
+      new BranchConfirmPrompt(config, branch_state, {} as never).run(),
+    ).rejects.toThrow("exit 1");
+
+    expect(mocked.exit_json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ok: false,
+        error: expect.stringContaining("checkout exploded"),
+      }),
+      1,
+    );
   });
 });

@@ -3,12 +3,14 @@ import { get_value_from_cache, set_value_cache } from "../utils";
 import { optional_message } from "../utils/messages";
 import { validate_branch_name } from "../utils/validate-branch-name";
 import { BranchRunnable } from "./branch-runnable";
+import { USER_OUTPUT } from "../log";
 
 export class BranchUserPrompt extends BranchRunnable {
   async run(): Promise<void> {
     if (!this.#is_enabled) return;
 
     const user_name = await p.text({
+      output: USER_OUTPUT,
       message: this.#message,
       placeholder: "",
       initialValue: this.#initial_value,

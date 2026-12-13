@@ -8,6 +8,7 @@ import {
   optional_message,
 } from "../utils/messages";
 import { Runnable } from "./runnable";
+import { USER_OUTPUT } from "../log";
 
 export class CommitTicketPrompt extends Runnable {
   async run(): Promise<void> {
@@ -16,6 +17,7 @@ export class CommitTicketPrompt extends Runnable {
 
     if (this.#confirm_ticket_enabled) {
       const user_commit_ticket = await p.text({
+        output: USER_OUTPUT,
         message,
         placeholder: "",
         initialValue: initial_value,

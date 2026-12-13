@@ -13,6 +13,8 @@ import color from "picocolors";
 const CLI_FLAG_DEFINITIONS: Record<string, string> = {
   "--interactive": "Run in interactive prompt mode (default behavior).",
   "--dry-run": "Print branch commands without creating a branch or worktree.",
+  "--json":
+    "Print one JSON document instead of prompts (implies --no-interactive).",
   "--help": "Show help information and exit.",
 };
 

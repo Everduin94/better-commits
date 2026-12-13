@@ -21,9 +21,11 @@ import { BranchDescriptionPrompt } from "./prompts/branch-description.prompt";
 import { BranchConfirmPrompt } from "./prompts/branch-confirm.prompt";
 import { branch_flags } from "./branch-args";
 import { print_help_text } from "./branch-help";
+import { log_error, log_step } from "./log";
 import { create_strict_branch_state } from "./utils/no-interactive-validation";
 import { get_package_version } from "./utils";
-import * as p from "@clack/prompts";
+import { enable_json_mode, exit_with_json, is_json_mode } from "./json-output";
+import { build_branch_payload } from "./utils/json-payload";
 
 type PromptCtor = new (
   config: InferOutput<typeof Config>,
@@ -42,12 +44,36 @@ const promptCtors: PromptCtor[] = [
   BranchConfirmPrompt,
 ];
 
+if (branch_flags.json) enable_json_mode();
+
+if (branch_flags.json && branch_flags.interactive_requested) {
+  exit_with_json(
+    build_branch_payload({
+      version: get_package_version(),
+      dry_run: branch_flags.dry_run,
+      error:
+        "--json is non-interactive: a prompt session cannot be one json document. Drop --interactive.",
+    }),
+    1,
+  );
+}
+
 const { config, config_source } = load_setup(
   " better-branch ",
   branch_flags.git_options,
 );
 
-main(config, config_source);
+main(config, config_source).catch((error: unknown) => {
+  if (!is_json_mode()) throw error;
+  exit_with_json(
+    build_branch_payload({
+      version: get_package_version(),
+      dry_run: branch_flags.dry_run,
+      error: error instanceof Error ? error.message : String(error),
+    }),
+    1,
+  );
+});
 
 async function main(
   config: InferOutput<typeof Config>,
@@ -57,7 +83,7 @@ async function main(
 
   if (branch_flags.version) {
     const version = get_package_version();
-    p.log.step("Better Commits v" + version);
+    log_step("Better Commits v" + version);
     return;
   }
 
@@ -72,11 +98,21 @@ async function main(
     try {
       parse(create_strict_branch_state(config), branch_state);
     } catch (err) {
-      if (err instanceof ValiError) {
-        p.log.error(`Invalid branch input: ${err.message}`);
-      } else {
-        p.log.error(`Failed to validate branch input: ${err}`);
+      const message =
+        err instanceof ValiError
+          ? `Invalid branch input: ${err.message}`
+          : `Failed to validate branch input: ${err}`;
+      if (branch_flags.json) {
+        exit_with_json(
+          build_branch_payload({
+            version: get_package_version(),
+            dry_run: branch_flags.dry_run,
+            error: message,
+          }),
+          1,
+        );
       }
+      log_error(message);
       process.exit(1);
     }
   }

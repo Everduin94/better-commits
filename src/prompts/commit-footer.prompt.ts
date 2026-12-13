@@ -12,6 +12,7 @@ import {
   space_to_select_message,
 } from "../utils/messages";
 import { Runnable } from "./runnable";
+import { USER_OUTPUT } from "../log";
 
 type FooterOption = InferOutput<typeof V_FOOTER_OPTIONS>;
 type FooterPromptOption = {
@@ -42,6 +43,7 @@ export class CommitFooterPrompt extends Runnable {
 
     const { initial_values, message } = this.#get_initial_value();
     const commit_footer = (await p.multiselect({
+      output: USER_OUTPUT,
       message,
       initialValues: initial_values,
       options: this.#options,
@@ -151,6 +153,7 @@ export class CommitFooterPrompt extends Runnable {
 
   async #required_text(message: string): Promise<string> {
     const response = await p.text({
+      output: USER_OUTPUT,
       message,
       placeholder: "",
       validate: (value) => {
@@ -163,6 +166,7 @@ export class CommitFooterPrompt extends Runnable {
 
   async #optional_text(message: string): Promise<string> {
     const response = await p.text({
+      output: USER_OUTPUT,
       message,
       placeholder: "",
     });

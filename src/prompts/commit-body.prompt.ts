@@ -2,6 +2,7 @@ import * as p from "@clack/prompts";
 import { get_value_from_cache, set_value_cache } from "../utils";
 import { cache_message, optional_message } from "../utils/messages";
 import { Runnable } from "./runnable";
+import { USER_OUTPUT } from "../log";
 
 export class CommitBodyPrompt extends Runnable {
   async run(): Promise<void> {
@@ -9,6 +10,7 @@ export class CommitBodyPrompt extends Runnable {
 
     const { initial_value, message } = this.#get_initial_value();
     const commit_body = await p.text({
+      output: USER_OUTPUT,
       message,
       initialValue: initial_value,
       placeholder: "",

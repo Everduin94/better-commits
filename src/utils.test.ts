@@ -2,6 +2,9 @@ import fs from "fs";
 import path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+/** log.ts hands clack stderr, so every human line carries it. */
+const STDERR = { output: process.stderr };
+
 const mocked = vi.hoisted(() => ({
   existsSync: vi.fn<typeof fs.existsSync>(),
   readFileSync: vi.fn<typeof fs.readFileSync>(),
@@ -163,6 +166,7 @@ describe("load_setup", () => {
 
     expect(mocked.error).toHaveBeenCalledWith(
       expect.stringContaining("Invalid Configuration"),
+      STDERR,
     );
     expect(exit).toHaveBeenCalledWith(0);
     exit.mockRestore();

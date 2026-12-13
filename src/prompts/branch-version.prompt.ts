@@ -2,12 +2,14 @@ import * as p from "@clack/prompts";
 import { optional_message } from "../utils/messages";
 import { validate_branch_name } from "../utils/validate-branch-name";
 import { BranchRunnable } from "./branch-runnable";
+import { USER_OUTPUT } from "../log";
 
 export class BranchVersionPrompt extends BranchRunnable {
   async run(): Promise<void> {
     if (!this.#is_enabled) return;
 
     const version = await p.text({
+      output: USER_OUTPUT,
       message: this.#message,
       placeholder: "",
       validate: (value) => this.#validate(value),

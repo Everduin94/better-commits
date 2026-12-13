@@ -1,7 +1,6 @@
 #! /usr/bin/env node
 
 import { chdir } from "process";
-import * as p from "@clack/prompts";
 import { InferInput, InferOutput, ValiError, parse } from "valibot";
 import { CommitState, Config } from "./valibot-state";
 import {
@@ -25,6 +24,9 @@ import { flags } from "./args";
 import { get_package_version } from "./utils";
 import { infer_not_interactive } from "./utils/infer";
 import { print_help_text } from "./help";
+import { log_error, log_step } from "./log";
+import { enable_json_mode, exit_with_json, is_json_mode } from "./json-output";
+import { build_commit_payload } from "./utils/json-payload";
 
 type PromptCtor = new (
   config: InferOutput<typeof Config>,
@@ -43,9 +45,33 @@ const promptCtors: PromptCtor[] = [
   CommitConfirmPrompt,
 ];
 
+if (flags.json) enable_json_mode();
+
+if (flags.json && flags.interactive_requested) {
+  exit_with_json(
+    build_commit_payload({
+      version: get_package_version(),
+      dry_run: flags.dry_run,
+      error:
+        "--json is non-interactive: a prompt session cannot be one json document. Drop --interactive.",
+    }),
+    1,
+  );
+}
+
 const { config, config_source } = load_setup();
 
-main(config, config_source);
+main(config, config_source).catch((error: unknown) => {
+  if (!is_json_mode()) throw error;
+  exit_with_json(
+    build_commit_payload({
+      version: get_package_version(),
+      dry_run: flags.dry_run,
+      error: error instanceof Error ? error.message : String(error),
+    }),
+    1,
+  );
+});
 
 export async function main(
   config: InferOutput<typeof Config>,
@@ -55,7 +81,7 @@ export async function main(
 
   if (flags.version) {
     const version = get_package_version();
-    p.log.step("Better Commits v" + version);
+    log_step("Better Commits v" + version);
     return;
   }
 
@@ -78,11 +104,21 @@ export async function main(
     try {
       parse(create_strict_commit_state(config), commit_state);
     } catch (err) {
-      if (err instanceof ValiError) {
-        p.log.error(`Invalid commit input: ${err.message}`);
-      } else {
-        p.log.error(`Failed to validate commit input: ${err}`);
+      const message =
+        err instanceof ValiError
+          ? `Invalid commit input: ${err.message}`
+          : `Failed to validate commit input: ${err}`;
+      if (flags.json) {
+        exit_with_json(
+          build_commit_payload({
+            version: get_package_version(),
+            dry_run: flags.dry_run,
+            error: message,
+          }),
+          1,
+        );
       }
+      log_error(message);
       process.exit(0);
     }
   }

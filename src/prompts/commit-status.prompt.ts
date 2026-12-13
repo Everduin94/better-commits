@@ -5,6 +5,7 @@ import { a_for_all_message } from "../utils/messages";
 import { ensure_staged_changes, git_add, git_status } from "../git";
 import { autocompleteMultiselect } from "./autocomplete-multiselect";
 import { Runnable } from "./runnable";
+import { USER_OUTPUT } from "../log";
 
 export class CommitStatusPrompt extends Runnable {
   async run(): Promise<void> {
@@ -56,6 +57,7 @@ export class CommitStatusPrompt extends Runnable {
             required: false,
           })
         : await p.multiselect({
+            output: USER_OUTPUT,
             message: a_for_all_message(
               "Some files have not been staged, add them now?",
             ),

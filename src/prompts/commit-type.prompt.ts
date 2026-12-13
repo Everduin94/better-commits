@@ -4,6 +4,7 @@ import { get_value_from_cache, set_value_cache } from "../utils";
 import { infer_type_from_git } from "../utils/infer";
 import { cache_message, inferred_message } from "../utils/messages";
 import { Runnable } from "./runnable";
+import { USER_OUTPUT } from "../log";
 
 export class CommitTypePrompt extends Runnable {
   async run() {
@@ -13,6 +14,7 @@ export class CommitTypePrompt extends Runnable {
         ? p.autocomplete
         : p.select;
       const commit_type = await prompt_type({
+        output: USER_OUTPUT,
         message,
         initialValue: initial_value,
         maxItems: this.#max_items,

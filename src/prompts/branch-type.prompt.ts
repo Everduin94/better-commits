@@ -1,5 +1,6 @@
 import * as p from "@clack/prompts";
 import { BranchRunnable } from "./branch-runnable";
+import { USER_OUTPUT } from "../log";
 
 export class BranchTypePrompt extends BranchRunnable {
   async run(): Promise<void> {
@@ -9,6 +10,7 @@ export class BranchTypePrompt extends BranchRunnable {
       ? p.autocomplete
       : p.select;
     const branch_type = await prompt_type({
+      output: USER_OUTPUT,
       message: this.#message,
       initialValue: this.#initial_value,
       options: this.#options,

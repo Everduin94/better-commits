@@ -9,7 +9,9 @@ type ParsedRuntimeFlags = {
   version: boolean;
   git_args: string;
   no_interactive: boolean;
+  interactive_requested: boolean;
   dry_run: boolean;
+  json: boolean;
   commit_state: Partial<CommitStateRuntime>;
 };
 
@@ -30,7 +32,13 @@ const COMMIT_OPTIONS = [
 
 const GIT_OPTIONS = ["git-dir", "work-tree"] as const;
 
-const BOOLEAN_FLAGS = ["interactive", "dry-run", "help", "version"] as const;
+const BOOLEAN_FLAGS = [
+  "interactive",
+  "dry-run",
+  "json",
+  "help",
+  "version",
+] as const;
 
 class Flags {
   #runtime: ParsedRuntimeFlags;
@@ -44,11 +52,19 @@ class Flags {
   }
 
   get interactive(): boolean {
-    return !this.#runtime.no_interactive;
+    return !this.#runtime.no_interactive && !this.#runtime.json;
   }
 
   get dry_run(): boolean {
     return this.#runtime.dry_run;
+  }
+
+  get json(): boolean {
+    return this.#runtime.json;
+  }
+
+  get interactive_requested(): boolean {
+    return this.#runtime.interactive_requested;
   }
 
   get help(): boolean {
@@ -87,8 +103,10 @@ export function parse_runtime_flags(argv: string[]): ParsedRuntimeFlags {
     help: parsed["help"] === true,
     version: parsed["version"] === true,
     git_args: get_git_args(parsed["git-dir"], parsed["work-tree"]),
+    interactive_requested: parsed["interactive"] === true,
     no_interactive: parsed.interactive === false,
     dry_run: parsed["dry-run"] === true,
+    json: parsed["json"] === true,
     commit_state,
   };
 }
