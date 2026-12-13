@@ -130,7 +130,8 @@ describe("CommitConfirmPrompt json output", () => {
     );
     // the preview goes to stderr; stdout is the document alone
     expect(mocked.note).toHaveBeenCalledWith(
-      "feat(cli): add json output",
+      // the preview is colorized wherever the terminal supports it
+      expect.stringContaining("add json output"),
       "Commit Preview",
       expect.objectContaining({ output: process.stderr }),
     );
