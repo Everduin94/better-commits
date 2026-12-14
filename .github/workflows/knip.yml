@@ -18,7 +18,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "lts/*"
+          # The demo video in demos/remotion is its own npm project with its own lock file; without
+          # this, setup-node cannot tell which one to cache and the job fails before it installs.
           cache: npm
+          cache-dependency-path: package-lock.json
 
       - name: Install dependencies
         run: npm ci
