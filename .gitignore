@@ -8,3 +8,11 @@ dist
 .env
 .env.production
 .vercel
+
+# rendered demo videos
+demos/out
+
+# demo render artifacts
+demos/remotion/node_modules
+demos/remotion/out
+demos/remotion/public/terminal.mp4

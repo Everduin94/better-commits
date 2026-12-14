@@ -1,0 +1,21 @@
+{
+  "name": "better-commits-demo-video",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Composites the VHS recording into the styled demo video",
+  "scripts": {
+    "studio": "remotion studio",
+    "render": "remotion render BetterCommitsDemo out/demo.mp4",
+    "still": "remotion still BetterCommitsDemo"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.549",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "remotion": "4.0.549"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.2",
+    "typescript": "5.9.3"
+  }
+}
