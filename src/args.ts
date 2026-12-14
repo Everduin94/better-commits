@@ -30,12 +30,7 @@ const COMMIT_OPTIONS = [
 
 const GIT_OPTIONS = ["git-dir", "work-tree"] as const;
 
-const BOOLEAN_FLAGS = [
-  "interactive",
-  "dry-run",
-  "help",
-  "version",
-] as const;
+const BOOLEAN_FLAGS = ["interactive", "dry-run", "help", "version"] as const;
 
 class Flags {
   #runtime: ParsedRuntimeFlags;

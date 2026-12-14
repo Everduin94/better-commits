@@ -14,7 +14,7 @@ export class CommitScopePrompt extends Runnable {
     const prompt_type = this.config.commit_scope.autocomplete
       ? p.autocomplete
       : p.select;
-    let commit_scope = await prompt_type({
+    const commit_scope = await prompt_type({
       message,
       initialValue: initial_value,
       maxItems: this.#max_items,

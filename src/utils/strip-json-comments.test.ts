@@ -44,9 +44,7 @@ describe("stripJsonComments", () => {
       stripJsonComments(
         '/*\ncomment\ncomment*/\n{\n\t/*\n\tcomment\n\t*/\n\t"a":"b"\n}',
       ),
-    ).toBe(
-      '  \n       \n         \n{\n\t  \n\t       \n\t  \n\t"a":"b"\n}',
-    );
+    ).toBe('  \n       \n         \n{\n\t  \n\t       \n\t  \n\t"a":"b"\n}');
   });
 
   it("removes comments with line breaks", () => {
@@ -140,9 +138,9 @@ describe("stripJsonComments", () => {
   });
 
   it("supports whitespace: false to remove comments without preserving offsets", () => {
-    expect(stripJsonComments('{\n\t// comment\n\t"a":"b"\n}', { whitespace: false })).toBe(
-      '{\n\t\n\t"a":"b"\n}',
-    );
+    expect(
+      stripJsonComments('{\n\t// comment\n\t"a":"b"\n}', { whitespace: false }),
+    ).toBe('{\n\t\n\t"a":"b"\n}');
   });
 
   it("does not strip non-breaking space, only regular whitespace/comments", () => {

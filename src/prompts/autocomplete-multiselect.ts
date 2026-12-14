@@ -66,7 +66,10 @@ class AutocompleteMultiselectPrompt<Value> extends AutocompletePrompt<
   protected override _isActionKey(char: string | undefined, key: Key): boolean {
     return (
       super._isActionKey(char, key) ||
-      (this.multiple && key.name === "space" && char !== undefined && char !== "")
+      (this.multiple &&
+        key.name === "space" &&
+        char !== undefined &&
+        char !== "")
     );
   }
 

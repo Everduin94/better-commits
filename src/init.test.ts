@@ -70,7 +70,9 @@ describe("create_init_config", () => {
   });
 
   it("asks before overwriting an existing config", async () => {
-    mocked.get_repository_config_path.mockReturnValue("/repo/.better-commits.jsonc");
+    mocked.get_repository_config_path.mockReturnValue(
+      "/repo/.better-commits.jsonc",
+    );
     mocked.confirm.mockResolvedValue(true);
 
     const { create_init_config } = await import("./init");
@@ -88,7 +90,9 @@ describe("create_init_config", () => {
   });
 
   it("writes the canonical jsonc file when a legacy json config exists", async () => {
-    mocked.get_repository_config_path.mockReturnValue("/repo/.better-commits.json");
+    mocked.get_repository_config_path.mockReturnValue(
+      "/repo/.better-commits.json",
+    );
     mocked.confirm.mockResolvedValue(true);
 
     const { create_init_config } = await import("./init");
@@ -106,7 +110,9 @@ describe("create_init_config", () => {
   });
 
   it("does not overwrite when confirmation is declined", async () => {
-    mocked.get_repository_config_path.mockReturnValue("/repo/.better-commits.jsonc");
+    mocked.get_repository_config_path.mockReturnValue(
+      "/repo/.better-commits.jsonc",
+    );
     mocked.confirm.mockResolvedValue(false);
 
     const { create_init_config } = await import("./init");

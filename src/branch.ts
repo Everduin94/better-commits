@@ -94,4 +94,4 @@ async function main(
 
 // TODO: No idea what's happening here
 // If you don't use CommitState, (even in unreachable code), parse fails on Config
-CommitState;
+void CommitState;

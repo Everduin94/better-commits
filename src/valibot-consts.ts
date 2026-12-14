@@ -1,6 +1,6 @@
 import * as v from "valibot";
 
-export const CUSTOM_SCOPE_KEY: "custom" = "custom";
+export const CUSTOM_SCOPE_KEY = "custom";
 export const FOOTER_OPTION_VALUES: v.InferOutput<typeof V_FOOTER_OPTIONS>[] = [
   "closes",
   "trailer",

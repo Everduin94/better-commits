@@ -115,9 +115,7 @@ function read_config_from_path(config_path: string) {
   try {
     const config_text = fs.readFileSync(config_path, "utf8");
     const jsonc =
-      config_text.charCodeAt(0) === 0xfeff
-        ? config_text.slice(1)
-        : config_text;
+      config_text.charCodeAt(0) === 0xfeff ? config_text.slice(1) : config_text;
     res = JSON.parse(stripJsonComments(jsonc, { trailingCommas: true }));
   } catch (err) {
     p.log.error(
@@ -132,7 +130,7 @@ function read_config_from_path(config_path: string) {
 function validate_config(config: unknown): InferOutput<typeof Config> {
   try {
     return parse(Config, config);
-  } catch (err: any) {
+  } catch (err) {
     if (err instanceof ValiError) {
       const first_issue_path = err.issues[0].path ?? [];
       const dot_path = first_issue_path

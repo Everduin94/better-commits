@@ -9,8 +9,8 @@ type PrependHashtag = "Never" | "Always" | "Prompt";
 
 const REGEX_SLASH_TAG = /\/(\w+-\d+)/;
 const REGEX_START_TAG = /^(\w+-\d+)/;
-const REGEX_START_UND = /^([A-Z]+-[\[a-zA-Z\]\d]+)_/;
-const REGEX_SLASH_UND = /\/([A-Z]+-[\[a-zA-Z\]\d]+)_/;
+const REGEX_START_UND = /^([A-Z]+-[A-Za-z\d[\]]+)_/;
+const REGEX_SLASH_UND = /\/([A-Z]+-[A-Za-z\d[\]]+)_/;
 const REGEX_SLASH_NUM = /\/(\d+)/;
 const REGEX_START_NUM = /^(\d+)/;
 
@@ -18,7 +18,7 @@ const REGEX_START_NUM = /^(\d+)/;
 export function infer_not_interactive(config: InferOutput<typeof Config>) {
   if (flags.interactive) return;
 
-  let inferred_state = { ticket: "", type: "", scope: "" };
+  const inferred_state = { ticket: "", type: "", scope: "" };
 
   if (config.check_ticket.infer_ticket) {
     const inferred_ticket = infer_ticket_from_git(
