@@ -28,21 +28,28 @@ export type DemoProps = {
 };
 
 export const STYLE = {
-  /** Background. `dim` is a black scrim over the image, so the window keeps its contrast. */
-  background: { src: "bg.jpg", dim: 0.32, blur: 0 },
+  /**
+   * Hokusai's Great Wave of Kanagawa — the Kanagawa theme's wallpaper. `dim` is a black scrim over it:
+   * the print is light, the window is dark, and a little dimming keeps the eye on the terminal.
+   */
+  background: { src: "bg.jpg", dim: 0.16, blur: 0 },
   /** The clip, drawn at its native size — never scaled, so the text stays sharp. */
   terminal: { width: 1782, height: 863, src: "terminal.mp4" },
+  /**
+   * The window is opaque — Kanagawa's sumiInk3, the same background the terminal itself draws — so the
+   * frame and the clip read as one surface, outlined by a hairline and lifted off the print by the
+   * shadow. No transparency and no backdrop blur: the paper shows around the window, not through it.
+   */
   window: {
-    radius: 14,
-    border: "1px solid rgba(255, 255, 255, 0.2)",
-    shadow: "0 30px 80px rgba(0, 0, 0, 0.5)",
-    fill: "rgba(20, 20, 28, 0.55)",
-    blur: 20,
-    /** Room between the window edge and the clip, so the glass rim is visible. */
-    padding: 14,
-    clipRadius: 8,
-    titleBarHeight: 44,
-    titleBarFill: "rgba(255, 255, 255, 0.04)",
+    radius: 12,
+    border: "1px solid rgba(220, 215, 186, 0.14)",
+    shadow: "0 44px 100px rgba(0, 0, 0, 0.6), 0 12px 28px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(220, 215, 186, 0.1)",
+    fill: "#1f1f28",
+    /** Room between the window edge and the clip. Zero: the fill matches the clip's background. */
+    padding: 0,
+    clipRadius: 0,
+    titleBarHeight: 40,
+    titleBarFill: "#16161d",
     dots: ["#ff5f56", "#ffbd2e", "#27c93f"],
     dotSize: 12,
     dotGap: 8,
@@ -88,8 +95,6 @@ export const BetterCommitsDemo = ({
               border: chrome.border,
               boxShadow: chrome.shadow,
               backgroundColor: chrome.fill,
-              backdropFilter: `blur(${chrome.blur}px)`,
-              WebkitBackdropFilter: `blur(${chrome.blur}px)`,
             }}
           >
             <div
@@ -115,7 +120,7 @@ export const BetterCommitsDemo = ({
               ))}
             </div>
 
-            {/* The clip is opaque, so it is inset to leave the glass rim visible. */}
+            {/* The clip fills the window: same background, so the frame and the terminal are one surface. */}
             <div
               style={{
                 padding: chrome.padding,

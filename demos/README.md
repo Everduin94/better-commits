@@ -103,8 +103,9 @@ missing) if you want to record work in progress.
 ## The styled video (Remotion)
 
 `run.sh` gives you the terminal, plain. `render.sh` gives you the version for the readme: the same
-recording in a terminal window — title bar, rounded corners, shadow, glass rim — on a photo. Nothing
-moves: the window is placed once and the only thing that changes is what the terminal prints.
+recording in an opaque terminal window — title bar, rounded corners, hairline border, shadow — on the
+Kanagawa wallpaper, in the Kanagawa palette. Nothing moves: the window is placed once and the only
+thing that changes is what the terminal prints.
 
 ```sh
 ./demos/render.sh        # ~3 min, writes demos/out/better-commits-remotion.mp4
@@ -114,7 +115,8 @@ Two steps, one command:
 
 1. **`remotion/terminal.tape`** records the session at `FontSize 22` on 108 columns — as large as fits
    in a 1920x1080 frame without scaling the clip — with no margin, no border radius and no window bar.
-   The clip is opaque, with Catppuccin Mocha's own background.
+   The clip is opaque, in the Kanagawa palette (`colors.toml` from the Omarchy theme, written out as a
+   `Set Theme {json}`), on Kanagawa's own background.
 2. **Remotion** puts it in the window. Everything you would change is a constant at the top of
    `remotion/src/Demo.tsx`:
 
@@ -141,5 +143,7 @@ it is ever retried: VHS writes a frame sequence only into a directory it creates
 directory and only when its temp dir is on the same filesystem, and `colorkey` after `overlay` needs
 `overlay=format=auto` or the default YUV conversion turns glyph edges magenta.
 
-The background photo is from [Unsplash](https://unsplash.com) (free to use). Swap
-`remotion/public/bg.jpg`: the image is `object-fit: cover`, so any photo works.
+The background is Hokusai's _Great Wave off Kanagawa_ — the wallpaper that ships with Omarchy's
+`kanagawa` theme (`/usr/share/omarchy/themes/kanagawa/backgrounds/1-kanagawa.jpg`), public domain, kept
+at `remotion/public/bg.jpg`. Swap that file for any image: it is `object-fit: cover`, so the size does
+not matter.
