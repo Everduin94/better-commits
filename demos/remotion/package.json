@@ -5,7 +5,6 @@
   "description": "Composites the VHS recording into the styled demo video",
   "scripts": {
     "studio": "remotion studio",
-    "render": "remotion render BetterCommitsDemo out/demo.mp4",
     "still": "remotion still BetterCommitsDemo"
   },
   "dependencies": {

@@ -1,17 +1,16 @@
 /**
- * The styled demo video: the VHS recording in a terminal window, on a background image. Nothing moves
- * except the terminal itself — no camera, no zoom, no scale.
+ * The demo video: the VHS recording in a terminal window, on the Kanagawa wallpaper. Nothing moves —
+ * the window is placed once and only the terminal changes.
  *
- * The recording is opaque — the theme's own background, no keying — so the window is a frame around an
- * opaque surface: the image shows around the window, and in its title bar and rim. Keying the terminal
- * to transparency was tried and dropped: it thins anti-aliased text and drags every glyph edge toward
- * the key colour, which is exactly the problem it was meant to solve.
+ * The recording is opaque and in the Kanagawa palette, so the window is a frame around it: same
+ * background colour, hairline border, shadow. Keying a terminal to transparency was tried and dropped
+ * — it thins anti-aliased text and tints every glyph edge toward the key colour.
  *
  * Everything visual is in STYLE below.
  */
 import { AbsoluteFill, Img, OffthreadVideo, staticFile } from "remotion";
 
-/** The composition. Every number here is a fallback: render.sh passes what it measured off the clip. */
+/** Fallbacks only: render.sh passes the clip's real length and size. */
 export const COMPOSITION = {
   id: "BetterCommitsDemo",
   width: 1920,
@@ -20,7 +19,7 @@ export const COMPOSITION = {
   durationInFrames: 1039,
 };
 
-/** What render.sh measures off the clip it just recorded, so the edit and the recording never drift. */
+/** What render.sh measures off the clip. */
 export type DemoProps = {
   durationInFrames: number;
   terminalWidth: number;
@@ -28,26 +27,17 @@ export type DemoProps = {
 };
 
 export const STYLE = {
-  /**
-   * Hokusai's Great Wave of Kanagawa — the Kanagawa theme's wallpaper. `dim` is a black scrim over it:
-   * the print is light, the window is dark, and a little dimming keeps the eye on the terminal.
-   */
-  background: { src: "bg.jpg", dim: 0.16, blur: 0 },
+  /** Hokusai's Great Wave of Kanagawa. `dim` is a black scrim over it, to keep the eye on the window. */
+  background: { src: "bg.jpg", dim: 0.16 },
   /** The clip, drawn at its native size — never scaled, so the text stays sharp. */
-  terminal: { width: 1782, height: 863, src: "terminal.mp4" },
-  /**
-   * The window is opaque — Kanagawa's sumiInk3, the same background the terminal itself draws — so the
-   * frame and the clip read as one surface, outlined by a hairline and lifted off the print by the
-   * shadow. No transparency and no backdrop blur: the paper shows around the window, not through it.
-   */
+  terminal: { src: "terminal.mp4" },
   window: {
     radius: 12,
     border: "1px solid rgba(220, 215, 186, 0.14)",
-    shadow: "0 44px 100px rgba(0, 0, 0, 0.6), 0 12px 28px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(220, 215, 186, 0.1)",
+    shadow:
+      "0 44px 100px rgba(0, 0, 0, 0.6), 0 12px 28px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(220, 215, 186, 0.1)",
+    /** Kanagawa's sumiInk3 — the background the terminal itself draws, so the frame is invisible. */
     fill: "#1f1f28",
-    /** Room between the window edge and the clip. Zero: the fill matches the clip's background. */
-    padding: 0,
-    clipRadius: 0,
     titleBarHeight: 40,
     titleBarFill: "#16161d",
     dots: ["#ff5f56", "#ffbd2e", "#27c93f"],
@@ -64,21 +54,13 @@ export const BetterCommitsDemo = ({
   terminalHeight,
 }: DemoProps) => {
   const { window: chrome } = STYLE;
-  const windowWidth = terminalWidth + chrome.padding * 2;
 
   return (
     <AbsoluteFill style={{ backgroundColor: "#0b0d12" }}>
       <AbsoluteFill>
         <Img
           src={staticFile(STYLE.background.src)}
-          style={{
-            width: "100%",
-            height: "100%",
-            objectFit: "cover",
-            filter: STYLE.background.blur
-              ? `blur(${STYLE.background.blur}px)`
-              : undefined,
-          }}
+          style={{ width: "100%", height: "100%", objectFit: "cover" }}
         />
         <AbsoluteFill
           style={{ backgroundColor: `rgba(0, 0, 0, ${STYLE.background.dim})` }}
@@ -86,59 +68,48 @@ export const BetterCommitsDemo = ({
       </AbsoluteFill>
 
       <AbsoluteFill style={{ alignItems: "center", justifyContent: "center" }}>
-        <div style={{ width: windowWidth }}>
+        <div
+          style={{
+            width: terminalWidth,
+            borderRadius: chrome.radius,
+            overflow: "hidden",
+            border: chrome.border,
+            boxShadow: chrome.shadow,
+            backgroundColor: chrome.fill,
+          }}
+        >
           <div
             style={{
-              width: "100%",
-              borderRadius: chrome.radius,
-              overflow: "hidden",
-              border: chrome.border,
-              boxShadow: chrome.shadow,
-              backgroundColor: chrome.fill,
+              height: chrome.titleBarHeight,
+              backgroundColor: chrome.titleBarFill,
+              display: "flex",
+              alignItems: "center",
+              paddingLeft: chrome.dotInset,
+              gap: chrome.dotGap,
             }}
           >
-            <div
-              style={{
-                height: chrome.titleBarHeight,
-                backgroundColor: chrome.titleBarFill,
-                display: "flex",
-                alignItems: "center",
-                paddingLeft: chrome.dotInset,
-                gap: chrome.dotGap,
-              }}
-            >
-              {chrome.dots.map((color) => (
-                <div
-                  key={color}
-                  style={{
-                    width: chrome.dotSize,
-                    height: chrome.dotSize,
-                    borderRadius: chrome.dotSize / 2,
-                    backgroundColor: color,
-                  }}
-                />
-              ))}
-            </div>
-
-            {/* The clip fills the window: same background, so the frame and the terminal are one surface. */}
-            <div
-              style={{
-                padding: chrome.padding,
-                paddingTop: chrome.padding / 2,
-              }}
-            >
-              <OffthreadVideo
-                muted
-                src={staticFile(STYLE.terminal.src)}
+            {chrome.dots.map((color) => (
+              <div
+                key={color}
                 style={{
-                  display: "block",
-                  width: terminalWidth,
-                  height: terminalHeight,
-                  borderRadius: chrome.clipRadius,
+                  width: chrome.dotSize,
+                  height: chrome.dotSize,
+                  borderRadius: chrome.dotSize / 2,
+                  backgroundColor: color,
                 }}
               />
-            </div>
+            ))}
           </div>
+
+          <OffthreadVideo
+            muted
+            src={staticFile(STYLE.terminal.src)}
+            style={{
+              display: "block",
+              width: terminalWidth,
+              height: terminalHeight,
+            }}
+          />
         </div>
       </AbsoluteFill>
 

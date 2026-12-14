@@ -46,7 +46,7 @@
     "init": "tsx ./src/init.ts",
     "build": "tsdown",
     "commit": "tsx ./src/index.ts",
-    "demo": "bash demos/run.sh",
+    "demo": "bash demos/render.sh",
     "test": "vitest run",
     "knip": "knip"
   },

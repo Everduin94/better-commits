@@ -8,8 +8,8 @@ import { COMPOSITION, BetterCommitsDemo, DemoProps } from "./Demo";
  */
 export const DEFAULT_PROPS: DemoProps = {
   durationInFrames: COMPOSITION.durationInFrames,
-  terminalWidth: 1782,
-  terminalHeight: 863,
+  terminalWidth: 1656,
+  terminalHeight: 884,
 };
 
 export const RemotionRoot = () => (
