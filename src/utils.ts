@@ -1,4 +1,3 @@
-import * as p from "@clack/prompts";
 import { execFileSync, execSync } from "child_process";
 import fs from "fs";
 import { homedir } from "os";
@@ -7,6 +6,13 @@ import { InferOutput, ValiError, parse } from "valibot";
 import { Config } from "./valibot-state";
 import { V_BRANCH_ACTIONS } from "./valibot-consts";
 import { flags } from "./args";
+import {
+  clear_screen,
+  log_error,
+  log_intro,
+  log_step,
+  log_warning,
+} from "./log";
 import { PromptCache } from "./prompt-cache";
 import { DEFAULT_CONFIG_TEMPLATE } from "./default-config-template";
 import { stripJsonComments } from "./utils/strip-json-comments";
@@ -55,15 +61,33 @@ export type ConfigSource = "repository" | "global" | "none";
 export type LoadedSetup = {
   config: InferOutput<typeof Config>;
   config_source: ConfigSource;
+  git_root: string;
 };
 
+class ConfigLoadError extends Error {}
+
 /* LOAD */
+export function load_human_setup(
+  cli_name: string,
+  git_args: string | string[],
+  create_config: boolean,
+): LoadedSetup {
+  try {
+    return load_setup(cli_name, git_args, create_config);
+  } catch (error) {
+    if (!(error instanceof ConfigLoadError)) throw error;
+    log_error(error.message);
+    process.exit(0);
+  }
+}
+
 export function load_setup(
   cli_name = " better-commits ",
   git_args: string | string[] = flags.git_args,
+  create_config = true,
 ): LoadedSetup {
-  console.clear();
-  p.intro(`${color.bgCyan(color.black(cli_name))}`);
+  clear_screen();
+  log_intro(`${color.bgCyan(color.black(cli_name))}`);
 
   let global_config = null;
   const home_path = get_default_config_path();
@@ -74,7 +98,7 @@ export function load_setup(
   const root = get_git_root(git_args);
   const root_path = get_repository_config_path(root);
   if (root_path) {
-    p.log.step("Reading from Repository Config");
+    log_step("Reading from Repository Config");
     const repo_config = read_config_from_path(root_path);
     return {
       config: global_config
@@ -88,63 +112,64 @@ export function load_setup(
           }
         : repo_config,
       config_source: "repository",
+      git_root: root,
     };
   }
 
   if (global_config) {
-    p.log.step("Reading from Global Config");
+    log_step("Reading from Global Config");
     return {
       config: global_config,
       config_source: "global",
+      git_root: root,
     };
   }
 
   const default_config = parse(Config, {});
-  p.log.step(
-    `Config not found. Generating default ${CONFIG_FILE_NAME} at $HOME`,
-  );
-  fs.writeFileSync(home_path, DEFAULT_CONFIG_TEMPLATE);
+  if (create_config) {
+    log_step(
+      `Config not found. Generating default ${CONFIG_FILE_NAME} at $HOME`,
+    );
+    fs.writeFileSync(home_path, DEFAULT_CONFIG_TEMPLATE);
+  }
   return {
     config: default_config,
     config_source: "none",
+    git_root: root,
   };
 }
 
 function read_config_from_path(config_path: string) {
-  let res = null;
+  let res: unknown;
   try {
     const config_text = fs.readFileSync(config_path, "utf8");
     const jsonc =
       config_text.charCodeAt(0) === 0xfeff ? config_text.slice(1) : config_text;
     res = JSON.parse(stripJsonComments(jsonc, { trailingCommas: true }));
   } catch (err) {
-    p.log.error(
-      `Invalid JSON/JSONC config file at ${config_path}. Exiting.\n` + err,
+    throw new ConfigLoadError(
+      `Invalid JSON/JSONC config file at ${config_path}: ${err}`,
+      {
+        cause: err,
+      },
     );
-    process.exit(0);
   }
 
-  return validate_config(res);
-}
-
-function validate_config(config: unknown): InferOutput<typeof Config> {
   try {
-    return parse(Config, config);
+    return parse(Config, res);
   } catch (err) {
-    if (err instanceof ValiError) {
-      const first_issue_path = err.issues[0].path ?? [];
-      const dot_path = first_issue_path
-        .map((item: { key?: unknown }) => item.key)
-        .filter(
-          (key: unknown): key is string | number =>
-            typeof key === "string" || typeof key === "number",
-        )
-        .join(".");
-      p.log.error(
-        `Invalid Configuration: ${color.red(dot_path)}\n` + err.message,
-      );
-    }
-    process.exit(0);
+    if (!(err instanceof ValiError)) throw err;
+    const path = (err.issues[0].path ?? [])
+      .map((item: { key?: unknown }) => item.key)
+      .filter(
+        (key: unknown): key is string | number =>
+          typeof key === "string" || typeof key === "number",
+      )
+      .join(".");
+    throw new ConfigLoadError(
+      `Invalid Configuration at ${config_path}${path ? ` (${path})` : ""}: ${err.message}`,
+      { cause: err },
+    );
   }
 }
 /* END LOAD */
@@ -162,7 +187,7 @@ export function get_git_root(
       : execSync(`git ${git_args} rev-parse --show-toplevel`);
     path = output.toString().trim();
   } catch (err) {
-    p.log.warn(
+    log_warning(
       "Could not find git root. If in a --bare repository, ignore this warning.",
     );
   }
@@ -218,7 +243,7 @@ export function get_value_from_cache(
   try {
     return config_store.get(key) ?? "";
   } catch (err) {
-    p.log.warn(
+    log_warning(
       `Could not access ${key} from cache. Check that the cache directory (defaults to "~/.config", or "$XDG_CONFIG_HOME" if set) exists. Set "cache_last_value" to false to disable.`,
     );
   }
@@ -234,7 +259,7 @@ export function set_value_cache(
   try {
     config_store.set(key, value);
   } catch (err) {
-    p.log.warn(
+    log_warning(
       `Could not access ${key} from cache. Check that the cache directory (defaults to "~/.config", or "$XDG_CONFIG_HOME" if set) exists. Set "cache_last_value" to false to disable.`,
     );
   }

@@ -456,6 +456,7 @@ Use CLI flags to pass commit values directly instead of answering prompts.
 
 - Use `--no-interactive` to skip prompts, confirmation, and editor flows. This is the recommended mode for OpenCode, Claude Code, and other coding agents.
 - Use `--dry-run` to validate the generated `git commit` command without creating a commit.
+- Use `--json` to print one JSON document instead of terminal output. See [JSON Output](#json-output).
 - Supported commit field flags: `--type`, `--scope`, `--title`, `--body`, `--ticket`, `--closes`, `--deprecates`, `--breaking-title`, `--breaking-body`, `--deprecates-title`, `--deprecates-body`, `--custom-footer`, `--trailer`.
 - Supported branch field flags: `--user`, `--type`, `--scope`, `--description`, `--ticket`, `--branch-version`, `--checkout`.
 - Values like ticket, scope, and type will still attempt to be inferred where possible when using `--no-interactive`
@@ -467,6 +468,49 @@ better-commits --no-interactive --dry-run --type feat --scope cli --title "add p
 
 better-branch --no-interactive --type feat --scope cli --ticket TAC-123 --description "add parser" --checkout worktree
 ```
+
+### JSON Output
+
+`--json` (both commands) writes one complete JSON document to stdout after the operation finishes. Exit status is `0` for `ok: true` and `1` for `ok: false`, including config and hook failures. `--json` implies `--no-interactive`, rejects an explicit `--interactive`, and leaves the interactive prompt cache alone.
+
+```bash
+set -o pipefail
+better-commits --json --type feat --scope cli --title "add parser" | jq -er 'select(.ok) | .result.sha'
+```
+
+```jsonc
+{
+  "schema_version": 1,
+  "tool": "better-commits", // or "better-branch"
+  "command": "commit", // or "branch"
+  "version": "1.26.1",
+  "ok": true,
+  "dry_run": false,
+  "error": null, // message when ok is false
+  "state": {/* the resolved commit/branch state */},
+  "result": {
+    "planned_message": "feat(cli): add parser",
+    "message": "feat(cli): add parser",
+    "committed": true,
+    "sha": "db59b3da03d05275f6850945aeafefa2cd150c57",
+    "branch": "main",
+    "git_command": "git commit -m \"feat(cli): add parser\"",
+    "git_argv": ["git", "commit", "-m", "feat(cli): add parser"],
+    "git_cwd": "/path/to/repo",
+    "output": "[main db59b3d] feat(cli): add parser",
+    "stderr": "",
+    "output_truncated": false,
+    "stderr_truncated": false,
+  },
+}
+```
+
+- **Commit:** `planned_message` is the generated preview. After a real commit, `message` is read from Git (including hook edits, without trailing newlines) and `sha` is the full object ID. On a dry run, `message` and `sha` are `null` and `committed` is `false`. `branch` is `null` on detached HEAD.
+- **Branch/worktree:** The result includes `branch`, `checkout`, and an absolute `worktree_path` (or `null` for a branch checkout). `created` means Git created a branch; `worktree_created` means Git added a worktree, even if the branch already existed. Both are `false` in a dry run, and either can be `null` if Git fails and the effect cannot be verified. `would_create_branch` indicates that the planned command includes `-b`.
+- **Command and output:** Use `git_argv` with `git_cwd` to invoke Git without a shell; `git_command` is for display only. `output` and `stderr` are captured Git stdout and stderr, trimmed and capped at 1 MiB each; the truncation flags indicate when more was produced. Git stderr is also relayed to the CLI's stderr. Configured branch/worktree hooks have no stdin in JSON mode and send their output only to stderr. JSON commits call Git directly, without `overrides.shell`.
+- **Failures:** `state` and `result` are `null` if the operation failed before they were available. `ok: false` does not imply rollback: for example, a failed worktree post-hook still reports the created worktree. Check the result and Git state before retrying.
+
+Prompts, logs, and human-mode Git output go to stderr. `--help` still prints text to stdout; `--version` alone prints to stderr, while `--json --version` returns the JSON envelope with `state` and `result` set to `null`.
 
 ---
 

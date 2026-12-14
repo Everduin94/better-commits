@@ -1,9 +1,9 @@
-import * as p from "@clack/prompts";
 import { execSync } from "child_process";
 import { InferOutput } from "valibot";
 import { branch_flags } from "./branch-args";
 import { BranchState, Config } from "./valibot-state";
 import { render_hook_command } from "./utils/render-hook-command";
+import { log_error, log_info } from "./log";
 
 export class BranchHooks {
   #pre_commands: string[];
@@ -13,6 +13,7 @@ export class BranchHooks {
   constructor(
     config: InferOutput<typeof Config>,
     branch_state: InferOutput<typeof BranchState>,
+    private readonly stdin: "inherit" | "ignore" = "inherit",
   ) {
     const is_worktree = branch_state.checkout === "worktree";
     const pre_commands = is_worktree
@@ -53,14 +54,14 @@ export class BranchHooks {
   #run_commands(commands: string[], error_message: string): void {
     commands.forEach((command) => {
       if (branch_flags.dry_run) {
-        p.log.info(`Dry run: ${command}`);
+        log_info(`Dry run: ${command}`);
         return;
       }
 
       try {
-        execSync(command, { stdio: "inherit", shell: this.#shell });
+        execSync(command, { stdio: [this.stdin, 2, 2], shell: this.#shell });
       } catch (err) {
-        p.log.error(`${error_message}${command}\n${err}`);
+        log_error(`${error_message}${command}\n${err}`);
         throw err;
       }
     });

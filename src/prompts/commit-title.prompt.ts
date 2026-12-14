@@ -7,11 +7,13 @@ import {
 import { cache_message } from "../utils/messages";
 import { get_commit_title_size } from "../utils/commit-title-size";
 import { Runnable } from "./runnable";
+import { USER_OUTPUT } from "../log";
 
 export class CommitTitlePrompt extends Runnable {
   async run(): Promise<void> {
     const { initial_value, message } = this.#get_initial_value();
     const commit_title = await p.text({
+      output: USER_OUTPUT,
       message,
       initialValue: initial_value,
       placeholder: "",

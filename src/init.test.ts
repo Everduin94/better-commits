@@ -1,6 +1,9 @@
 import fs from "fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+/** log.ts hands clack stderr, so every human line carries it. */
+const STDERR = { output: process.stderr };
+
 const mocked = vi.hoisted(() => ({
   writeFileSync: vi.fn<typeof fs.writeFileSync>(),
   intro: vi.fn(),
@@ -124,6 +127,6 @@ describe("create_init_config", () => {
 
     expect(mocked.confirm).toHaveBeenCalledTimes(1);
     expect(mocked.writeFileSync).not.toHaveBeenCalled();
-    expect(mocked.outro).toHaveBeenCalledWith("Cancelled");
+    expect(mocked.outro).toHaveBeenCalledWith("Cancelled", STDERR);
   });
 });

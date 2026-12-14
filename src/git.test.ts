@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+/** log.ts hands clack stderr, so every human line carries it. */
+const STDERR = { output: process.stderr };
+
 const mocked = vi.hoisted(() => ({
   error: vi.fn(),
   execSync: vi.fn(),
@@ -26,6 +29,23 @@ vi.mock("./args", () => ({
     git_args: "",
   },
 }));
+
+describe("has_staged_changes", () => {
+  it("reports staged entries without exiting", async () => {
+    const { has_staged_changes } = await import("./git");
+    const exit = vi.spyOn(process, "exit");
+
+    mocked.execSync.mockReturnValue(Buffer.from("A  src/git.ts\n"));
+    expect(has_staged_changes()).toBe(true);
+
+    mocked.execSync.mockReturnValue(Buffer.from(" M src/git.ts\n"));
+    expect(has_staged_changes()).toBe(false);
+
+    expect(exit).not.toHaveBeenCalled();
+    expect(mocked.error).not.toHaveBeenCalled();
+    exit.mockRestore();
+  });
+});
 
 describe("ensure_staged_changes", () => {
   beforeEach(() => {
@@ -58,6 +78,7 @@ describe("ensure_staged_changes", () => {
     expect(() => ensure_staged_changes()).toThrow("process.exit");
     expect(mocked.error).toHaveBeenCalledWith(
       'no changes added to commit (use "git add" and/or "git commit -a")',
+      STDERR,
     );
     expect(exit).toHaveBeenCalledWith(0);
   });

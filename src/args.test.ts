@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { parse_runtime_flags } from "./args";
 
 describe("parse_runtime_flags", () => {
@@ -7,6 +7,7 @@ describe("parse_runtime_flags", () => {
 
     expect(parsed.no_interactive).toBe(false);
     expect(parsed.dry_run).toBe(false);
+    expect(parsed.json).toBe(false);
     expect(parsed.git_args).toBe("");
     expect(parsed.commit_state).toEqual({});
   });
@@ -85,6 +86,18 @@ describe("parse_runtime_flags", () => {
     );
   });
 
+  it("preserves spaces and equals signs in individual Git options", () => {
+    const parsed = parse_runtime_flags([
+      "--git-dir=../repo with spaces/.git",
+      "--work-tree=../repo with spaces=1",
+    ]);
+
+    expect(parsed.git_options).toEqual([
+      "--git-dir=../repo with spaces/.git",
+      "--work-tree=../repo with spaces=1",
+    ]);
+  });
+
   it("builds git args when only one git location flag is provided", () => {
     const with_git_dir = parse_runtime_flags(["--git-dir", "/tmp/repo/.git"]);
     const with_work_tree = parse_runtime_flags(["--work-tree", "/tmp/repo"]);
@@ -124,5 +137,36 @@ describe("parse_runtime_flags", () => {
     expect(default_flags.no_interactive).toBe(false);
     expect(explicit_interactive.no_interactive).toBe(false);
     expect(no_interactive.no_interactive).toBe(true);
+  });
+});
+
+describe("--json", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.resetModules();
+  });
+
+  it("parses --json", () => {
+    expect(parse_runtime_flags(["--json"]).json).toBe(true);
+  });
+
+  it("remembers an explicitly requested interactive run", () => {
+    expect(
+      parse_runtime_flags(["--json", "--interactive"]).interactive_requested,
+    ).toBe(true);
+    expect(parse_runtime_flags(["--json"]).interactive_requested).toBe(false);
+  });
+
+  it("turns interactive mode off, prompts cannot be a single document", async () => {
+    vi.spyOn(process, "argv", "get").mockReturnValue([
+      "node",
+      "better-commits",
+      "--json",
+    ]);
+
+    const { flags } = await import("./args");
+
+    expect(flags.json).toBe(true);
+    expect(flags.interactive).toBe(false);
   });
 });

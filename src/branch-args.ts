@@ -10,7 +10,9 @@ type ParsedRuntimeFlags = {
   git_args: string;
   git_options: string[];
   no_interactive: boolean;
+  interactive_requested: boolean;
   dry_run: boolean;
+  json: boolean;
   branch_state: Partial<BranchStateRuntime>;
 };
 
@@ -26,7 +28,13 @@ const BRANCH_OPTIONS = [
 
 const GIT_OPTIONS = ["git-dir", "work-tree"] as const;
 
-const BOOLEAN_FLAGS = ["interactive", "dry-run", "help", "version"] as const;
+const BOOLEAN_FLAGS = [
+  "interactive",
+  "dry-run",
+  "json",
+  "help",
+  "version",
+] as const;
 
 class BranchFlags {
   #runtime: ParsedRuntimeFlags;
@@ -36,11 +44,19 @@ class BranchFlags {
   }
 
   get interactive(): boolean {
-    return !this.#runtime.no_interactive;
+    return !this.#runtime.no_interactive && !this.#runtime.json;
   }
 
   get dry_run(): boolean {
     return this.#runtime.dry_run;
+  }
+
+  get json(): boolean {
+    return this.#runtime.json;
+  }
+
+  get interactive_requested(): boolean {
+    return this.#runtime.interactive_requested;
   }
 
   get help(): boolean {
@@ -98,8 +114,10 @@ export function parse_branch_runtime_flags(argv: string[]): ParsedRuntimeFlags {
     version: parsed["version"] === true,
     git_args: git_options.join(" "),
     git_options,
+    interactive_requested: parsed["interactive"] === true,
     no_interactive: parsed["interactive"] === false,
     dry_run: parsed["dry-run"] === true,
+    json: parsed["json"] === true,
     branch_state: branch_state,
   };
 }

@@ -5,6 +5,7 @@ import { get_value_from_cache, set_value_cache } from "../utils";
 import { infer_scope_from_git } from "../utils/infer";
 import { cache_message, inferred_message } from "../utils/messages";
 import { Runnable } from "./runnable";
+import { USER_OUTPUT } from "../log";
 
 export class CommitScopePrompt extends Runnable {
   async run(): Promise<void> {
@@ -15,6 +16,7 @@ export class CommitScopePrompt extends Runnable {
       ? p.autocomplete
       : p.select;
     const commit_scope = await prompt_type({
+      output: USER_OUTPUT,
       message,
       initialValue: initial_value,
       maxItems: this.#max_items,
@@ -79,6 +81,7 @@ export class CommitScopePrompt extends Runnable {
     let commit_scope_value = prompt_result;
     if (commit_scope_value === CUSTOM_SCOPE_KEY && this.#custom_scope_enabled) {
       const commit_scope = await p.text({
+        output: USER_OUTPUT,
         message: "Write a custom scope",
         placeholder: "",
       });

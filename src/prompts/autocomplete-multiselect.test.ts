@@ -47,7 +47,9 @@ function createReadLine(line: string): FakeReadLine {
 }
 
 async function createPrompt(): Promise<InternalPrompt<string>> {
-  vi.spyOn(Prompt.prototype, "prompt").mockImplementation(function () {
+  vi.spyOn(Prompt.prototype, "prompt").mockImplementation(function (
+    this: unknown,
+  ) {
     return Promise.resolve(this as never);
   });
 

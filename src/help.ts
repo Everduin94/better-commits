@@ -19,6 +19,8 @@ const ADDITIONAL_COMMAND_DEFINITIONS: Record<string, string> = {
 const CLI_FLAG_DEFINITIONS: Record<string, string> = {
   "--no-interactive": "Run without tui prompts.",
   "--dry-run": "Print the commit command without creating a commit.",
+  "--json":
+    "Print one JSON document instead of prompts (implies --no-interactive).",
   "--help": "Show help information and exit.",
 };
 

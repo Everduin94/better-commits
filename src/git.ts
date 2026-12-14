@@ -1,8 +1,8 @@
 #! /usr/bin/env node
 import { execSync } from "child_process";
-import * as p from "@clack/prompts";
 import color from "picocolors";
 import { flags } from "./args";
+import { log_error, log_success } from "./log";
 
 const porcelain_states = ["M", "T", "R", "D", "A", "C"];
 
@@ -13,7 +13,7 @@ export function git_status(): { index: string[]; work_tree: string[] } {
       stdio: "pipe",
     }).toString();
   } catch (err) {
-    p.log.error(color.red("Failed to git status" + err));
+    log_error(color.red("Failed to git status" + err));
     return { index: [], work_tree: [] };
   }
 
@@ -52,18 +52,21 @@ export function git_add(files: string[]) {
       execSync(`git ${flags.git_args} add ${space_delimited_files}`, {
         stdio: "pipe",
       }).toString();
-      p.log.success(color.green("Changes successfully staged"));
+      log_success(color.green("Changes successfully staged"));
     } catch (err) {
-      p.log.error(color.red("Failed to stage changes"));
+      log_error(color.red("Failed to stage changes"));
     }
   }
 }
 
-export function ensure_staged_changes(): void {
-  const updated_status = git_status();
-  if (updated_status.index.length) return;
+export function has_staged_changes(): boolean {
+  return git_status().index.length > 0;
+}
 
-  p.log.error(
+export function ensure_staged_changes(): void {
+  if (has_staged_changes()) return;
+
+  log_error(
     color.red(
       'no changes added to commit (use "git add" and/or "git commit -a")',
     ),

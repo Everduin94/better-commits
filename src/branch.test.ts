@@ -3,6 +3,9 @@ import * as v from "valibot";
 import { parse } from "valibot";
 import { Config } from "./valibot-state";
 
+/** log.ts hands clack stderr, so every human line carries it. */
+const STDERR = { output: process.stderr };
+
 const mocked = vi.hoisted(() => ({
   chdir: vi.fn(),
   step: vi.fn(),
@@ -25,11 +28,11 @@ vi.mock("@clack/prompts", () => ({
 }));
 
 vi.mock("./utils", () => ({
-  load_setup: () => ({
+  load_human_setup: () => ({
     config: parse(Config, {}),
     config_source: "repository",
+    git_root: "/repo",
   }),
-  get_git_root: () => "/repo",
   get_package_version: () => "1.2.3",
   NOOP_PROMPT_CACHE: {},
 }));
@@ -151,7 +154,7 @@ describe("better-branch entry", () => {
 
     await run_branch_script();
 
-    expect(mocked.step).toHaveBeenCalledWith("Better Commits v1.2.3");
+    expect(mocked.step).toHaveBeenCalledWith("Better Commits v1.2.3", STDERR);
     expect(mocked.run).not.toHaveBeenCalled();
   });
 
@@ -192,6 +195,7 @@ describe("better-branch entry", () => {
 
     expect(mocked.error).toHaveBeenCalledWith(
       expect.stringContaining("Invalid branch input"),
+      STDERR,
     );
     expect(mocked.run).not.toHaveBeenCalled();
   });

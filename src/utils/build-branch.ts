@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import { InferOutput } from "valibot";
 import { V_BRANCH_CONFIG_FIELDS, V_BRANCH_FIELDS } from "../valibot-consts";
 import { BranchState, Config } from "../valibot-state";
@@ -25,7 +26,7 @@ export function build_worktree_path(
   config: InferOutput<typeof Config>,
   git_root: string,
 ): string {
-  const repo_name = git_root.split("/").pop() || "repo";
+  const repo_name = basename(git_root) || "repo";
 
   let worktree_name = config.worktrees.folder_template;
 
