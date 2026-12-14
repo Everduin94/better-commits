@@ -15,5 +15,4 @@ demos/out
 # demo render artifacts
 demos/remotion/node_modules
 demos/remotion/out
-demos/remotion/.build
-demos/remotion/public/terminal.webm
+demos/remotion/public/terminal.mp4

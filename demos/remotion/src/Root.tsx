@@ -1,17 +1,22 @@
 import { Composition } from "remotion";
-import { COMPOSITION, BetterCommitsDemo } from "./Demo";
+import { COMPOSITION, BetterCommitsDemo, DemoProps } from "./Demo";
 
 /**
- * `durationInFrames` is a prop because render.sh knows the length of the clip it just keyed and passes
- * it in. The default is the length of a clean recording of the tape, so the studio still plays.
+ * Everything that depends on the recording — its length and its size — comes in as props, because
+ * render.sh measures them off the clip it just recorded. The defaults are what a clean recording of
+ * the tape produces, so the studio still plays.
  */
-export type DemoProps = { durationInFrames: number };
+export const DEFAULT_PROPS: DemoProps = {
+  durationInFrames: COMPOSITION.durationInFrames,
+  terminalWidth: 1782,
+  terminalHeight: 863,
+};
 
 export const RemotionRoot = () => (
   <Composition
     id={COMPOSITION.id}
     component={BetterCommitsDemo}
-    defaultProps={{ durationInFrames: COMPOSITION.durationInFrames }}
+    defaultProps={DEFAULT_PROPS}
     durationInFrames={COMPOSITION.durationInFrames}
     fps={COMPOSITION.fps}
     width={COMPOSITION.width}

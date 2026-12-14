@@ -102,47 +102,44 @@ missing) if you want to record work in progress.
 
 ## The styled video (Remotion)
 
-`run.sh` gives you the terminal, plain. `render.sh` gives you the production version: the recording
-keyed to transparency, sitting in a floating window with a title bar, a shadow and a frosted
-background, on a photo, with a camera that drifts and pushes in on the commit preview.
+`run.sh` gives you the terminal, plain. `render.sh` gives you the version for the readme: the same
+recording in a terminal window — title bar, rounded corners, shadow, glass rim — on a photo. Nothing
+moves: the window is placed once and the only thing that changes is what the terminal prints.
 
 ```sh
-./demos/render.sh        # ~3 minutes, writes demos/out/better-commits-remotion.mp4
+./demos/render.sh        # ~3 min, writes demos/out/better-commits-remotion.mp4
 ```
 
-Three steps, one command:
+Two steps, one command:
 
-1. **`remotion/terminal.tape`** records the same session on a flat `#ff00ff` screen, as a PNG
-   sequence (`frame-text-*.png`, plus `frame-cursor-*.png`, which VHS keeps separate). No margin, no
-   border radius, no window bar: Remotion draws all of that.
-2. **ffmpeg** overlays the two layers, keys `#ff00ff` out with `colorkey`, and encodes an alpha WebM.
-   Lossless frames, not an mp4: 4:2:0 chroma subsampling smears magenta a pixel into every glyph edge
-   and leaves a pink halo. Tune with `KEY_SIMILARITY` and `KEY_BLEND`.
-3. **Remotion** composites the clip into the window. Everything you would change is a constant at
-   the top of `remotion/src/Demo.tsx`:
+1. **`remotion/terminal.tape`** records the session at `FontSize 22` on 108 columns — as large as fits
+   in a 1920x1080 frame without scaling the clip — with no margin, no border radius and no window bar.
+   The clip is opaque, with Catppuccin Mocha's own background.
+2. **Remotion** puts it in the window. Everything you would change is a constant at the top of
+   `remotion/src/Demo.tsx`:
 
-   | Constant           | What it does                                                                             |
-   | ------------------ | ---------------------------------------------------------------------------------------- |
-   | `STYLE.background` | the photo, how much it is dimmed, how much it is blurred                                 |
-   | `STYLE.window`     | radius, border, shadow, glass fill, backdrop blur, title bar and its dots                |
-   | `STYLE.terminal`   | the clip and the width it is drawn at (native 1458px, so the text stays sharp)           |
-   | `STYLE.intro`      | how the window arrives (a `spring`, 22 frames)                                           |
-   | `CAMERA`           | one `{ startFrame, endFrame, scale, x, y }` per beat; `y` pushes the window up the frame |
+   | Constant           | What it does                                                                     |
+   | ------------------ | -------------------------------------------------------------------------------- |
+   | `STYLE.background` | the photo, how much it is dimmed, how much it is blurred                         |
+   | `STYLE.window`     | radius, border, shadow, glass fill and blur, the rim padding, title bar and dots |
+   | `STYLE.terminal`   | the clip and the size it is drawn at                                             |
+   | `STYLE.vignette`   | the inset shadow over the whole frame                                            |
 
-   The composition takes its length from the clip (`render.sh` passes the recorded frame count), so a
-   re-recorded tape that runs a few frames longer still renders end to end.
+   The clip's size and length are passed in by `render.sh`, measured off the file it just recorded
+   (`--props`), so changing the tape's font size or timing needs no edit in `Demo.tsx` and the video is
+   never trimmed or held.
 
 `cd demos/remotion && npx remotion studio` previews it with the timeline; `npm run still` renders a
 single frame.
 
-Two things that will bite:
+**Why the recording is not keyed to transparency.** It was, and it looked worse: keying a terminal to
+alpha erodes the anti-aliased edge of every glyph, so thin text loses pixels and every edge drags
+toward the key colour — pink edges on grey text, and colours that no longer match the app. The window
+is a frame around an opaque terminal instead: the photo shows around it and in the title bar and rim,
+and the text is exactly the colour Catppuccin Mocha draws. Two things that bit during that attempt, if
+it is ever retried: VHS writes a frame sequence only into a directory it creates under the working
+directory and only when its temp dir is on the same filesystem, and `colorkey` after `overlay` needs
+`overlay=format=auto` or the default YUV conversion turns glyph edges magenta.
 
-- VHS writes a frame sequence **only** into a directory it creates under the working directory, and
-  only when its temp directory is on the same filesystem — it moves each frame into place and drops the
-  error when that move crosses devices (here `/tmp` is tmpfs, `/home` is btrfs). Hence `Output frames/`
-  in the tape, and `TMPDIR` pointed inside the repo in `render.sh`.
-- `colorkey` on a chain that has gone through `overlay` needs `overlay=format=auto`; the default YUV
-  conversion there turns every glyph edge magenta again.
-
-The background photo is from [Unsplash](https://unsplash.com) (free to use). Swap `remotion/public/bg.jpg`
-and the size is `object-fit: cover`, so any photo works.
+The background photo is from [Unsplash](https://unsplash.com) (free to use). Swap
+`remotion/public/bg.jpg`: the image is `object-fit: cover`, so any photo works.
