@@ -1,70 +1,65 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  emit_json,
-  enable_json_mode,
-  exit_with_json,
-  is_json_mode,
-  reset_json_mode_for_tests,
-} from "./json-output";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { reject_interactive_json, run_json } from "./json-output";
 import { build_commit_payload } from "./utils/json-payload";
 
-const payload = () =>
-  build_commit_payload({ version: "1.0.0", dry_run: false });
+const payload = (error?: string) =>
+  build_commit_payload({ version: "1.0.0", dry_run: false, error });
 
-function capture_stdout(): string[] {
-  const written: string[] = [];
+let exit_code: typeof process.exitCode;
+let writes: string[];
+
+beforeEach(() => {
+  exit_code = process.exitCode;
+  writes = [];
   vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
-    written.push(String(chunk));
+    writes.push(String(chunk));
     return true;
   });
-  return written;
-}
+});
 
-describe("json mode", () => {
-  afterEach(() => {
-    reset_json_mode_for_tests();
-    vi.restoreAllMocks();
+afterEach(() => {
+  process.exitCode = exit_code;
+  vi.restoreAllMocks();
+});
+
+describe("run_json", () => {
+  it("writes one complete document only after the operation settles", async () => {
+    const exit = vi.spyOn(process, "exit");
+    const execution = run_json(async () => {
+      await Promise.resolve();
+      expect(writes).toHaveLength(0);
+      return payload();
+    }, payload);
+
+    expect(writes).toHaveLength(0);
+    await execution;
+    expect(writes).toEqual([`${JSON.stringify(payload(), null, 2)}\n`]);
+    expect(process.exitCode).toBe(0);
+    expect(exit).not.toHaveBeenCalled();
   });
 
-  it("is off until it is enabled", () => {
-    expect(is_json_mode()).toBe(false);
+  it("emits exactly one error document for an exception in setup", async () => {
+    await run_json(async () => {
+      throw new Error("unreadable config");
+    }, payload);
+
+    expect(writes).toHaveLength(1);
+    expect(JSON.parse(writes[0])).toEqual(payload("unreadable config"));
+    expect(process.exitCode).toBe(1);
   });
 
-  it("writes exactly one document to stdout", () => {
-    const stdout = capture_stdout();
-
-    enable_json_mode();
-    emit_json(payload());
-
-    const document = stdout.join("");
-    expect(document.endsWith("\n")).toBe(true);
-    expect(JSON.parse(document)).toEqual(
-      expect.objectContaining({
-        schema_version: 1,
-        tool: "better-commits",
-        ok: true,
-      }),
-    );
+  it("derives a nonzero exit code from a structured failure without forcing exit", async () => {
+    const exit = vi.spyOn(process, "exit");
+    const failure = payload("post hook failed");
+    await run_json(async () => failure, payload);
+    expect(writes).toHaveLength(1);
+    expect(JSON.parse(writes[0])).toEqual(failure);
+    expect(process.exitCode).toBe(1);
+    expect(exit).not.toHaveBeenCalled();
   });
 
-  it("emits nothing when json mode is off", () => {
-    const stdout = capture_stdout();
-
-    emit_json(payload());
-
-    expect(stdout).toEqual([]);
-  });
-
-  it("exits with the requested code after emitting the document", () => {
-    const stdout = capture_stdout();
-    const exit = vi.spyOn(process, "exit").mockImplementation((code): never => {
-      throw new Error(`exit ${code}`);
-    });
-
-    enable_json_mode();
-
-    expect(() => exit_with_json(payload(), 1)).toThrow("exit 1");
-    expect(exit).toHaveBeenCalledWith(1);
-    expect(JSON.parse(stdout.join("")).ok).toBe(true);
+  it("rejects explicit interactive mode before starting any prompts", () => {
+    expect(() => reject_interactive_json(true)).toThrow("Drop --interactive");
+    expect(() => reject_interactive_json(false)).not.toThrow();
   });
 });

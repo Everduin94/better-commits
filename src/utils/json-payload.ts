@@ -6,22 +6,36 @@ export const JSON_SCHEMA_VERSION = 1;
 type CommitStateOutput = InferOutput<typeof CommitState>;
 type BranchStateOutput = InferOutput<typeof BranchState>;
 
-type CommitResult = {
-  message: string;
+type GitResult = {
   git_command: string;
+  git_argv: string[];
+  git_cwd: string;
+  output: string;
+  stderr: string;
+  output_truncated: boolean;
+  stderr_truncated: boolean;
+};
+
+export type CommitResult = GitResult & {
+  message: string | null;
+  planned_message: string;
   committed: boolean;
   sha: string | null;
   branch: string | null;
-  output: string;
 };
 
-export type BranchResult = {
+export type BranchResult = GitResult & {
   branch: string;
   checkout: "branch" | "worktree";
   worktree_path: string | null;
-  created: boolean;
-  git_command: string;
-  output: string;
+  created: boolean | null;
+  would_create_branch: boolean;
+  worktree_created: boolean | null;
+};
+
+export type OperationResult<Result> = {
+  error?: string;
+  result?: Partial<Result>;
 };
 
 export type CommitPayload = {
@@ -50,22 +64,33 @@ export type BranchPayload = {
 
 export type JsonPayload = CommitPayload | BranchPayload;
 
-const EMPTY_COMMIT_RESULT: CommitResult = {
-  message: "",
+const EMPTY_GIT_RESULT: GitResult = {
   git_command: "",
+  git_argv: [],
+  git_cwd: "",
+  output: "",
+  stderr: "",
+  output_truncated: false,
+  stderr_truncated: false,
+};
+
+const EMPTY_COMMIT_RESULT: CommitResult = {
+  ...EMPTY_GIT_RESULT,
+  message: null,
+  planned_message: "",
   committed: false,
   sha: null,
   branch: null,
-  output: "",
 };
 
 const EMPTY_BRANCH_RESULT: BranchResult = {
+  ...EMPTY_GIT_RESULT,
   branch: "",
   checkout: "branch",
   worktree_path: null,
   created: false,
-  git_command: "",
-  output: "",
+  would_create_branch: false,
+  worktree_created: false,
 };
 
 type CommitPayloadInput = {

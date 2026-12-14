@@ -16,14 +16,12 @@ const sq = (value: string): string => `'${value.replaceAll("'", `'\\''`)}'`;
 const mocked = vi.hoisted(() => ({
   dry_run: true,
   git_options: [] as string[],
-  json: false,
+  run_git: vi.fn(),
   execFileSync: vi.fn(),
   execSync: vi.fn(),
   spawnSync: vi.fn(),
   info: vi.fn(),
   error: vi.fn(),
-  emit_json: vi.fn(),
-  exit_json: vi.fn(),
 }));
 
 vi.mock("child_process", () => ({
@@ -69,13 +67,9 @@ vi.mock("../utils", async () => {
   };
 });
 
-vi.mock("../json-output", () => ({
-  is_json_mode: () => mocked.json,
-  emit_json: mocked.emit_json,
-  exit_with_json: (payload: unknown, code: number) => {
-    mocked.exit_json(payload, code);
-    throw new Error(`exit ${code}`);
-  },
+vi.mock("../json-git", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../json-git")>()),
+  run_git: mocked.run_git,
 }));
 
 describe("BranchConfirmPrompt", () => {
@@ -85,9 +79,6 @@ describe("BranchConfirmPrompt", () => {
 
   beforeEach(() => {
     mocked.dry_run = true;
-    mocked.json = false;
-    mocked.emit_json.mockReset();
-    mocked.exit_json.mockReset();
     mocked.git_options = [];
     mocked.execFileSync.mockReset();
     mocked.execFileSync.mockImplementation((_file, args: string[]) => {
@@ -497,22 +488,34 @@ describe("BranchConfirmPrompt", () => {
   });
 });
 
-describe("BranchConfirmPrompt json output", () => {
-  beforeEach(() => {
-    mocked.json = true;
-    mocked.dry_run = false;
-    mocked.git_options = [];
-    mocked.info.mockReset();
-    mocked.error.mockReset();
-    mocked.emit_json.mockReset();
-    mocked.exit_json.mockReset();
-    mocked.execFileSync.mockReset();
-    mocked.execFileSync.mockImplementation((_file, args: string[]) => {
-      if (args.includes("show-ref")) throw new Error("branch missing");
-      return Buffer.from("Switched to a new branch\n");
+describe("BranchConfirmPrompt JSON result", () => {
+  function git_output(status: number, stdout = "", stderr = "") {
+    return {
+      status,
+      stdout,
+      stderr,
+      signal: null,
+      stdout_truncated: false,
+      stderr_truncated: false,
+    };
+  }
+
+  async function fixture(config: Record<string, unknown> = {}) {
+    const { BranchConfirmPrompt } = await import("./branch-confirm.prompt");
+    const state = parse(BranchState, {
+      type: "feat",
+      description: "add-parser",
     });
-    mocked.spawnSync.mockReset();
-    // git check-ref-format echoes the name it accepted
+    return new BranchConfirmPrompt(parse(Config, config), state, {} as never);
+  }
+
+  beforeEach(() => {
+    mocked.dry_run = false;
+    mocked.run_git.mockReset();
+    mocked.run_git.mockImplementation(async (args: string[]) =>
+      git_output(args.includes("show-ref") ? 1 : 0),
+    );
+    mocked.execSync.mockReset();
     mocked.spawnSync.mockImplementation((_file, args: string[]) => ({
       status: 0,
       stdout: args.at(-1),
@@ -520,143 +523,80 @@ describe("BranchConfirmPrompt json output", () => {
     }));
   });
 
-  it("emits the created branch and keeps the human line on the log", async () => {
-    const { BranchConfirmPrompt } = await import("./branch-confirm.prompt");
-    const config = parse(Config, {});
-    const branch_state = parse(BranchState, {
-      type: "feat",
-      scope: "cli",
-      ticket: "TAC-123",
-      description: "add-parser",
-      checkout: "branch",
-    });
-
-    await new BranchConfirmPrompt(config, branch_state, {} as never).run();
-
-    expect(mocked.emit_json).toHaveBeenCalledWith(
-      expect.objectContaining({
-        tool: "better-branch",
-        ok: true,
-        error: null,
-        state: expect.objectContaining({ ticket: "TAC-123" }),
-        result: {
-          branch: "feat/TAC-123-cli-add-parser",
-          checkout: "branch",
-          worktree_path: null,
-          created: true,
-          git_command: "git checkout -b feat/TAC-123-cli-add-parser",
-          output: "Switched to a new branch",
-        },
-      }),
-    );
-    expect(mocked.execFileSync).toHaveBeenNthCalledWith(
-      2,
-      "git",
-      ["checkout", "-b", "feat/TAC-123-cli-add-parser"],
-      { stdio: "pipe" },
-    );
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
-  it("reports an existing branch as not created", async () => {
-    mocked.execFileSync.mockImplementation(() => Buffer.from(""));
-    const { BranchConfirmPrompt } = await import("./branch-confirm.prompt");
-    const config = parse(Config, {});
-    const branch_state = parse(BranchState, {
-      type: "feat",
-      description: "add-parser",
-      checkout: "branch",
-    });
+  it.each([true, false])(
+    "reports actual branch creation (new branch: %s)",
+    async (is_new) => {
+      mocked.run_git.mockResolvedValueOnce(git_output(is_new ? 1 : 0));
+      const args = ["checkout", ...(is_new ? ["-b"] : []), "feat/add-parser"];
+      const outcome = await (await fixture()).run_json([]);
 
-    await new BranchConfirmPrompt(config, branch_state, {} as never).run();
+      expect(outcome.error).toBeUndefined();
+      expect(outcome.result).toMatchObject({
+        branch: "feat/add-parser",
+        created: is_new,
+        would_create_branch: is_new,
+        worktree_created: false,
+        worktree_path: null,
+        git_argv: ["git", ...args],
+        git_cwd: process.cwd(),
+      });
+      expect(mocked.run_git).toHaveBeenNthCalledWith(2, args, process.cwd());
+    },
+  );
 
-    expect(mocked.emit_json).toHaveBeenCalledWith(
-      expect.objectContaining({
-        ok: true,
-        result: expect.objectContaining({
-          branch: "feat/add-parser",
-          created: false,
-          git_command: "git checkout feat/add-parser",
-        }),
-      }),
-    );
-  });
-
-  it("emits a dry-run document without running checkout", async () => {
+  it("plans branch creation and does not run checkout in a dry run", async () => {
     mocked.dry_run = true;
-    const { BranchConfirmPrompt } = await import("./branch-confirm.prompt");
-    const config = parse(Config, {});
-    const branch_state = parse(BranchState, {
-      type: "feat",
-      description: "add-parser",
-      checkout: "branch",
+    const outcome = await (await fixture()).run_json([]);
+
+    expect(outcome.error).toBeUndefined();
+    expect(outcome.result).toMatchObject({
+      created: false,
+      would_create_branch: true,
     });
-
-    await new BranchConfirmPrompt(config, branch_state, {} as never).run();
-
-    expect(mocked.emit_json).toHaveBeenCalledWith(
-      expect.objectContaining({
-        ok: true,
-        dry_run: true,
-        result: expect.objectContaining({
-          created: true,
-          git_command: "git checkout -b feat/add-parser",
-        }),
-      }),
-    );
-    // only the show-ref probe ran
-    expect(mocked.execFileSync).toHaveBeenCalledTimes(1);
+    expect(mocked.run_git).toHaveBeenCalledOnce();
   });
 
-  it("fails the document when the branch name is invalid", async () => {
+  it("fails validation before running Git or hooks", async () => {
     mocked.spawnSync.mockReturnValue({
       status: 128,
       stdout: "",
-      stderr: "fatal: 'bad name' is not a valid branch name",
+      stderr: "invalid ref",
     });
-    const { BranchConfirmPrompt } = await import("./branch-confirm.prompt");
-    const config = parse(Config, {});
-    const branch_state = parse(BranchState, {
-      type: "feat",
-      description: "add-parser",
-      checkout: "branch",
-    });
+    const outcome = await (await fixture()).run_json([]);
 
-    await expect(
-      new BranchConfirmPrompt(config, branch_state, {} as never).run(),
-    ).rejects.toThrow("exit 1");
-
-    expect(mocked.exit_json).toHaveBeenCalledWith(
-      expect.objectContaining({
-        ok: false,
-        error: expect.stringContaining("[git-check-ref-format]"),
-      }),
-      1,
-    );
+    expect(outcome.error).toContain("[git-check-ref-format]");
+    expect(mocked.run_git).not.toHaveBeenCalled();
+    expect(mocked.execSync).not.toHaveBeenCalled();
   });
 
-  it("fails the document when git checkout fails", async () => {
-    mocked.execFileSync.mockImplementation((_file, args: string[]) => {
-      if (args.includes("show-ref")) throw new Error("branch missing");
-      throw new Error("checkout exploded");
-    });
-    const { BranchConfirmPrompt } = await import("./branch-confirm.prompt");
-    const config = parse(Config, {});
-    const branch_state = parse(BranchState, {
-      type: "feat",
-      description: "add-parser",
-      checkout: "branch",
-    });
+  it("does not treat a failed show-ref probe as a missing branch", async () => {
+    mocked.run_git.mockResolvedValueOnce(git_output(128));
+    const outcome = await (await fixture()).run_json([]);
 
-    await expect(
-      new BranchConfirmPrompt(config, branch_state, {} as never).run(),
-    ).rejects.toThrow("exit 1");
+    expect(outcome.error).toContain("Failed to check if branch");
+    expect(outcome.result).toBeUndefined();
+    expect(mocked.run_git).toHaveBeenCalledOnce();
+  });
 
-    expect(mocked.exit_json).toHaveBeenCalledWith(
-      expect.objectContaining({
-        ok: false,
-        error: expect.stringContaining("checkout exploded"),
-      }),
-      1,
-    );
+  it("preserves the completed checkout when a post-hook fails", async () => {
+    mocked.execSync.mockImplementation(() => {
+      throw new Error("post failed");
+    });
+    const outcome = await (
+      await fixture({ branch_post_commands: ["post"] })
+    ).run_json([]);
+
+    expect(outcome.error).toBe("Post-hook failed: post failed");
+    expect(outcome.result).toMatchObject({
+      branch: "feat/add-parser",
+      created: true,
+    });
+    expect(mocked.execSync).toHaveBeenCalledWith("post", {
+      stdio: ["ignore", 2, 2],
+    });
   });
 });

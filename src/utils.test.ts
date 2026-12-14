@@ -160,16 +160,34 @@ describe("load_setup", () => {
       throw new Error(`exit ${code}`);
     });
 
-    const { load_setup } = await import("./utils");
+    const { load_human_setup, load_setup } = await import("./utils");
 
-    expect(() => load_setup()).toThrow("exit 0");
+    expect(() => load_setup()).toThrow(
+      /Invalid Configuration.*commit_scope\.max_items/,
+    );
+    expect(exit).not.toHaveBeenCalled();
+    expect(mocked.error).not.toHaveBeenCalled();
 
+    expect(() => load_human_setup(" better-commits ", "", true)).toThrow(
+      "exit 0",
+    );
     expect(mocked.error).toHaveBeenCalledWith(
-      expect.stringContaining("Invalid Configuration"),
+      expect.stringContaining("commit_scope.max_items"),
       STDERR,
     );
     expect(exit).toHaveBeenCalledWith(0);
     exit.mockRestore();
+  });
+
+  it("can load defaults for help without writing a config file", async () => {
+    mocked.existsSync.mockReturnValue(false);
+    const { load_setup } = await import("./utils");
+
+    expect(load_setup(" better-commits ", "", false)).toMatchObject({
+      config_source: "none",
+      git_root: "/repo",
+    });
+    expect(mocked.writeFileSync).not.toHaveBeenCalled();
   });
 
   it("writes the JSONC template when no config exists", async () => {

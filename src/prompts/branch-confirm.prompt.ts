@@ -1,223 +1,286 @@
 import { execFileSync } from "child_process";
+import { realpathSync } from "node:fs";
+import { resolve } from "node:path";
 import color from "picocolors";
 import { chdir } from "process";
 import { branch_flags } from "../branch-args";
 import { BranchHooks } from "../branch-hooks";
-import { get_git_root, get_package_version } from "../utils";
+import { get_git_root } from "../utils";
 import { build_branch, build_worktree_path } from "../utils/build-branch";
 import { validate_branch_name } from "../utils/validate-branch-name";
 import { BranchRunnable } from "./branch-runnable";
-import { emit_json, exit_with_json, is_json_mode } from "../json-output";
-import { BranchResult, build_branch_payload } from "../utils/json-payload";
+import { error_message } from "../json-output";
+import { BranchResult, OperationResult } from "../utils/json-payload";
+import { git_result_output, git_status_message, run_git } from "../json-git";
 import { log_error, log_info, log_warning } from "../log";
+
+type CheckoutPlan = Pick<
+  BranchResult,
+  | "branch"
+  | "checkout"
+  | "worktree_path"
+  | "git_command"
+  | "git_argv"
+  | "would_create_branch"
+>;
 
 export class BranchConfirmPrompt extends BranchRunnable {
   async run(): Promise<void> {
-    const branch_name = this.#branch_name;
-    const validation_error = validate_branch_name(branch_name);
+    const branch = build_branch(this.branch_state, this.config);
+    const validation_error = validate_branch_name(branch);
     if (validation_error) {
-      if (is_json_mode()) {
-        exit_with_json(this.#payload({ error: validation_error }), 1);
-      }
       log_error(validation_error);
       process.exit(1);
     }
 
     const hooks = new BranchHooks(this.config, this.branch_state);
-
+    const git_options = branch_flags.git_options;
     hooks.run_pre();
-    this.#run_checkout(branch_name);
+    const create_branch = this.#check_existing_branch(branch);
+    const git_root = this.#is_worktree
+      ? get_git_root(git_options)
+      : process.cwd();
+    const plan = this.#plan_checkout(
+      branch,
+      git_options,
+      create_branch,
+      git_root,
+    );
+
+    if (branch_flags.dry_run) {
+      log_info(`Dry run: ${plan.git_command}`);
+    } else {
+      try {
+        execFileSync("git", plan.git_argv.slice(1), {
+          stdio: ["inherit", 2, 2],
+        });
+        this.#finish_checkout(plan);
+      } catch {
+        log_error(this.#checkout_error(plan));
+        process.exit(1);
+      }
+    }
     hooks.run_post();
   }
 
-  #payload(input: { error?: string; result?: Partial<BranchResult> }) {
-    return build_branch_payload({
-      version: get_package_version(),
-      dry_run: branch_flags.dry_run,
-      state: this.branch_state,
-      result: input.result ?? null,
-      error: input.error ?? null,
-    });
+  async run_json(
+    git_options: string[],
+  ): Promise<OperationResult<BranchResult>> {
+    const branch = build_branch(this.branch_state, this.config);
+    const validation_error = validate_branch_name(branch);
+    if (validation_error) return { error: validation_error };
+
+    const hooks = new BranchHooks(this.config, this.branch_state, "ignore");
+    try {
+      hooks.run_pre();
+    } catch (error) {
+      return { error: `Pre-hook failed: ${error_message(error)}` };
+    }
+
+    const git_cwd = process.cwd();
+    const existing = await run_git(
+      this.#verify_branch_args(branch, git_options),
+      git_cwd,
+    );
+    if (existing.status !== 0 && existing.status !== 1) {
+      git_result_output(existing);
+      return {
+        error: `Failed to check if branch '${branch}' exists: ${git_status_message(existing)}`,
+      };
+    }
+    const create_branch = existing.status === 1;
+    if (!create_branch) this.#warn_existing_branch(branch);
+
+    const plan = this.#plan_checkout(
+      branch,
+      git_options,
+      create_branch,
+      git_cwd,
+    );
+    const result: CheckoutPlan &
+      Pick<BranchResult, "git_cwd" | "created" | "worktree_created"> = {
+      ...plan,
+      worktree_path:
+        plan.worktree_path === null
+          ? null
+          : resolve(git_cwd, plan.worktree_path),
+      git_cwd,
+      created: false,
+      worktree_created: false,
+    };
+
+    if (branch_flags.dry_run) {
+      log_info(`Dry run: ${plan.git_command}`);
+    } else {
+      const worktree_path = result.worktree_path;
+      const had_worktree =
+        worktree_path === null
+          ? false
+          : await worktree_exists(git_options, git_cwd, worktree_path);
+      try {
+        const output = await run_git(plan.git_argv.slice(1), git_cwd);
+        Object.assign(result, git_result_output(output));
+        if (output.status !== 0) {
+          // Git's post-checkout hook may fail after checkout has already changed refs or added a worktree.
+          if (create_branch) {
+            const probe = await run_git(
+              this.#verify_branch_args(branch, git_options),
+              git_cwd,
+            ).catch(() => null);
+            result.created =
+              probe?.status === 0 ? true : probe?.status === 1 ? false : null;
+          }
+          if (worktree_path !== null && had_worktree !== true) {
+            const present = await worktree_exists(
+              git_options,
+              git_cwd,
+              worktree_path,
+            );
+            result.worktree_created =
+              present === false || had_worktree === false ? present : null;
+          }
+          return {
+            result,
+            error: `${this.#checkout_error(result)}: ${git_status_message(output)}`,
+          };
+        }
+      } catch (error) {
+        return {
+          result,
+          error: `${this.#checkout_error(plan)}: ${error_message(error)}`,
+        };
+      }
+      result.created = create_branch;
+      result.worktree_created = this.#is_worktree;
+      try {
+        this.#finish_checkout(result);
+      } catch (error) {
+        return {
+          result,
+          error: `Checkout succeeded but could not enter the worktree: ${error_message(error)}`,
+        };
+      }
+    }
+
+    try {
+      hooks.run_post();
+    } catch (error) {
+      return { result, error: `Post-hook failed: ${error_message(error)}` };
+    }
+    return { result };
   }
 
   get #is_worktree(): boolean {
     return this.branch_state.checkout === "worktree";
   }
 
-  get #branch_name(): string {
-    return build_branch(this.branch_state, this.config);
-  }
-
-  #run_checkout(branch_name: string): void {
-    const branch_flag = this.#verify_branch_name(branch_name);
-
-    if (!this.#is_worktree) {
-      const args = [
-        "checkout",
-        ...(branch_flag ? [branch_flag] : []),
-        branch_name,
-      ];
-      if (branch_flags.dry_run) {
-        this.#log_dry_run_command(args);
-        this.#emit_dry_run(
-          args,
-          branch_name,
-          false,
-          null,
-          Boolean(branch_flag),
-        );
-        return;
-      }
-
-      try {
-        const output = this.#exec_git(args);
-        log_info(
-          `Switched to a new branch '${color.bgGreen(
-            " " + color.black(branch_name) + " ",
-          )}'`,
-        );
-        this.#emit({
-          branch: branch_name,
-          checkout: "branch",
-          worktree_path: null,
-          created: Boolean(branch_flag),
-          git_command: this.#git_command(args),
-          output,
-        });
-      } catch (err) {
-        if (is_json_mode()) {
-          exit_with_json(
-            this.#payload({
-              error: `failed to checkout branch '${branch_name}': ${error_message(err)}`,
-            }),
-            1,
-          );
-        }
-        log_error(`Failed to checkout branch '${branch_name}'`);
-        process.exit(1);
-      }
-
-      return;
-    }
-
-    const worktree_name = build_worktree_path(
-      this.branch_state,
-      this.config,
-      get_git_root(branch_flags.git_options),
-    );
-    const args = branch_flag
-      ? ["worktree", "add", branch_flag, branch_name, worktree_name]
-      : ["worktree", "add", worktree_name, branch_name];
-    if (branch_flags.dry_run) {
-      this.#log_dry_run_command(args);
-      this.#emit_dry_run(
-        args,
-        branch_name,
-        true,
-        worktree_name,
-        Boolean(branch_flag),
-      );
-      return;
-    }
-
-    try {
-      const output = this.#exec_git(args);
-      log_info(
-        `Created a new worktree ${color.bgGreen(
-          " " + color.black(worktree_name) + " ",
-        )}, checked out branch ${color.bgGreen(
-          " " + color.black(branch_name) + " ",
-        )}`,
-      );
-      log_info(
-        color.bgMagenta(color.black(` cd ${worktree_name} `)) +
-          " to navigate to your new worktree",
-      );
-      chdir(worktree_name);
-      this.#emit({
-        branch: branch_name,
-        checkout: "worktree",
-        worktree_path: worktree_name,
-        created: Boolean(branch_flag),
-        git_command: this.#git_command(args),
-        output,
-      });
-    } catch (err) {
-      if (is_json_mode()) {
-        exit_with_json(
-          this.#payload({
-            error: `failed to create worktree '${worktree_name}': ${error_message(err)}`,
-          }),
-          1,
-        );
-      }
-      log_error(`Failed to create worktree '${worktree_name}'`);
-      process.exit(1);
-    }
-  }
-
-  #exec_git(args: string[]): string {
-    /* git writes to our stderr, never to our stdout: `1` is the document. */
-    const output = execFileSync("git", [...branch_flags.git_options, ...args], {
-      stdio: is_json_mode() ? "pipe" : ["inherit", 2, 2],
-    });
-    return output ? output.toString().trim() : "";
-  }
-
-  #git_command(args: string[]): string {
-    return ["git", ...branch_flags.git_options, ...args].join(" ");
-  }
-
-  #emit(result: Partial<BranchResult>): void {
-    if (!is_json_mode()) return;
-    emit_json(this.#payload({ result }));
-  }
-
-  #emit_dry_run(
-    args: string[],
-    branch_name: string,
-    is_worktree: boolean,
-    worktree_path: string | null,
-    created: boolean,
-  ): void {
-    this.#emit({
-      branch: branch_name,
-      checkout: is_worktree ? "worktree" : "branch",
+  #plan_checkout(
+    branch: string,
+    git_options: string[],
+    create_branch: boolean,
+    git_root: string,
+  ): CheckoutPlan {
+    const worktree_path = this.#is_worktree
+      ? build_worktree_path(this.branch_state, this.config, git_root)
+      : null;
+    const args =
+      worktree_path === null
+        ? ["checkout", ...(create_branch ? ["-b"] : []), branch]
+        : create_branch
+          ? ["worktree", "add", "-b", branch, worktree_path]
+          : ["worktree", "add", worktree_path, branch];
+    const git_argv = ["git", ...git_options, ...args];
+    return {
+      branch,
+      checkout: this.branch_state.checkout,
       worktree_path,
-      created,
-      git_command: this.#git_command(args),
-    });
+      would_create_branch: create_branch,
+      git_argv,
+      git_command: git_argv.join(" "),
+    };
   }
 
-  #log_dry_run_command(args: string[]): void {
-    log_info(`Dry run: ${this.#git_command(args)}`);
+  #finish_checkout({
+    branch,
+    worktree_path,
+    would_create_branch,
+  }: CheckoutPlan): void {
+    if (worktree_path === null) {
+      log_info(
+        `Switched to ${would_create_branch ? "a new branch" : "branch"} '${color.bgGreen(" " + color.black(branch) + " ")}'`,
+      );
+      return;
+    }
+    log_info(
+      `Created a new worktree ${color.bgGreen(" " + color.black(worktree_path) + " ")}, checked out branch ${color.bgGreen(" " + color.black(branch) + " ")}`,
+    );
+    log_info(
+      color.bgMagenta(color.black(` cd ${worktree_path} `)) +
+        " to navigate to your new worktree",
+    );
+    chdir(worktree_path);
   }
 
-  #verify_branch_name(branch_name: string): string {
+  #checkout_error({ branch, worktree_path }: CheckoutPlan): string {
+    return worktree_path === null
+      ? `Failed to checkout branch '${branch}'`
+      : `Failed to create worktree '${worktree_path}'`;
+  }
+
+  #verify_branch_args(branch: string, git_options: string[]): string[] {
+    return [
+      ...git_options,
+      "show-ref",
+      "--verify",
+      "--quiet",
+      `refs/heads/${branch}`,
+    ];
+  }
+
+  // The human path keeps its existing fallback behavior on lookup errors.
+  #check_existing_branch(branch: string): boolean {
     try {
       execFileSync(
         "git",
-        [
-          ...branch_flags.git_options,
-          "show-ref",
-          "--verify",
-          "--quiet",
-          `refs/heads/${branch_name}`,
-        ],
+        this.#verify_branch_args(branch, branch_flags.git_options),
         { encoding: "utf-8" },
       );
-      log_warning(
-        color.yellow(
-          `${branch_name} already exists! Checking out existing branch.`,
-        ),
-      );
-      return "";
+      this.#warn_existing_branch(branch);
+      return false;
     } catch {
-      return "-b";
+      return true;
     }
+  }
+
+  #warn_existing_branch(branch: string): void {
+    log_warning(
+      color.yellow(`${branch} already exists! Checking out existing branch.`),
+    );
   }
 }
 
-function error_message(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+async function worktree_exists(
+  git_options: string[],
+  cwd: string,
+  path: string,
+): Promise<boolean | null> {
+  const output = await run_git(
+    [...git_options, "worktree", "list", "--porcelain", "-z"],
+    cwd,
+  ).catch(() => null);
+  if (!output || output.status !== 0 || output.stdout_truncated) return null;
+  let target = path;
+  try {
+    target = realpathSync(path);
+  } catch {
+    // Missing or pruned worktrees can still be present in the Git registry.
+  }
+  const prefix = "worktree ";
+  return output.stdout
+    .split("\0")
+    .some(
+      (entry) =>
+        entry.startsWith(prefix) &&
+        [path, target].includes(resolve(entry.slice(prefix.length))),
+    );
 }

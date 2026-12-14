@@ -15,7 +15,10 @@ const REGEX_SLASH_NUM = /\/(\d+)/;
 const REGEX_START_NUM = /^(\d+)/;
 
 // TODO: Hypothetically, we could just do this, then remove code from prompts?
-export function infer_not_interactive(config: InferOutput<typeof Config>) {
+export function infer_not_interactive(
+  config: InferOutput<typeof Config>,
+  git_args: GitArgs = flags.git_args,
+) {
   if (flags.interactive) return;
 
   const inferred_state = { ticket: "", type: "", scope: "" };
@@ -26,14 +29,14 @@ export function infer_not_interactive(config: InferOutput<typeof Config>) {
         append_hashtag: config.check_ticket.append_hashtag,
         prepend_hashtag: config.check_ticket.prepend_hashtag,
       },
-      flags.git_args,
+      git_args,
     );
     inferred_state.ticket = inferred_ticket;
   }
 
   const inferred_type = infer_type_from_git(
     config.commit_type.options,
-    flags.git_args,
+    git_args,
   );
   inferred_state.type = inferred_type;
 
@@ -43,7 +46,7 @@ export function infer_not_interactive(config: InferOutput<typeof Config>) {
   ) {
     const inferred_scope = infer_scope_from_git(
       config.commit_scope.options,
-      flags.git_args,
+      git_args,
     );
     inferred_state.scope = inferred_scope;
   }

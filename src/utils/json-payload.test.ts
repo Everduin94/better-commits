@@ -31,16 +31,22 @@ describe("build_commit_payload", () => {
     const payload = build_commit_payload({
       version: "1.2.3",
       dry_run: true,
-      result: { message: "feat: add json" },
+      result: { planned_message: "feat: add json" },
     });
 
     expect(payload.result).toEqual({
-      message: "feat: add json",
+      message: null,
+      planned_message: "feat: add json",
       git_command: "",
+      git_argv: [],
+      git_cwd: "",
       committed: false,
       sha: null,
       branch: null,
       output: "",
+      stderr: "",
+      output_truncated: false,
+      stderr_truncated: false,
     });
   });
 
@@ -75,8 +81,15 @@ describe("build_branch_payload", () => {
       checkout: "branch",
       worktree_path: null,
       created: false,
+      would_create_branch: false,
+      worktree_created: false,
       git_command: "",
+      git_argv: [],
+      git_cwd: "",
       output: "",
+      stderr: "",
+      output_truncated: false,
+      stderr_truncated: false,
     });
   });
 

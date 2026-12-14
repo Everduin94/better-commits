@@ -5,7 +5,7 @@ import { a_for_all_message } from "../utils/messages";
 import { ensure_staged_changes, git_add, git_status } from "../git";
 import { autocompleteMultiselect } from "./autocomplete-multiselect";
 import { Runnable } from "./runnable";
-import { USER_OUTPUT } from "../log";
+import { log_error, log_step, log_success, USER_OUTPUT } from "../log";
 
 export class CommitStatusPrompt extends Runnable {
   async run(): Promise<void> {
@@ -31,14 +31,14 @@ export class CommitStatusPrompt extends Runnable {
   }
 
   #log_status(status: { index: string[]; work_tree: string[] }): void {
-    p.log.step(color.black(color.bgGreen(" Checking Git Status ")));
+    log_step(color.black(color.bgGreen(" Checking Git Status ")));
 
     const staged_files = this.#format_files(status.index, color.green);
-    p.log.success("Changes to be committed:\n" + staged_files);
+    log_success("Changes to be committed:\n" + staged_files);
 
     if (!status.work_tree.length) return;
     const unstaged_files = this.#format_files(status.work_tree, color.red);
-    p.log.error("Changes not staged for commit:\n" + unstaged_files);
+    log_error("Changes not staged for commit:\n" + unstaged_files);
   }
 
   #format_files(files: string[], colorize: (value: string) => string): string {
@@ -52,6 +52,7 @@ export class CommitStatusPrompt extends Runnable {
     const selected_for_staging = (
       this.config.check_status_autocomplete
         ? await autocompleteMultiselect({
+            output: USER_OUTPUT,
             message: "Some files have not been staged, add them now?",
             options: work_tree.map((v) => ({ value: v, label: v })),
             required: false,

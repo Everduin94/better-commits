@@ -471,14 +471,11 @@ better-branch --no-interactive --type feat --scope cli --ticket TAC-123 --descri
 
 ### JSON Output
 
-`--json` (both commands) writes one JSON document to stdout for another CLI or agent to pipe into.
+`--json` (both commands) writes one complete JSON document to stdout after the operation finishes. Exit status is `0` for `ok: true` and `1` for `ok: false`, including config and hook failures. `--json` implies `--no-interactive`, rejects an explicit `--interactive`, and leaves the interactive prompt cache alone.
 
-Everything a human reads — prompts, logs, the commit preview, `git`'s own output — goes to stderr, with or without `--json`. stdout only ever carries the document, so a pipe never has a prompt frame mixed into it.
-
-`--json` implies `--no-interactive`: a prompt session cannot be one document, so an explicit `--interactive` is an error.
-
-```sh
-better-commits --json --type feat --scope cli --title "add parser" | jq -r '.result.sha'
+```bash
+set -o pipefail
+better-commits --json --type feat --scope cli --title "add parser" | jq -er 'select(.ok) | .result.sha'
 ```
 
 ```jsonc
@@ -492,17 +489,28 @@ better-commits --json --type feat --scope cli --title "add parser" | jq -r '.res
   "error": null, // message when ok is false
   "state": {/* the resolved commit/branch state */},
   "result": {
+    "planned_message": "feat(cli): add parser",
     "message": "feat(cli): add parser",
-    "git_command": "git commit -m \"feat(cli): add parser\"",
     "committed": true,
-    "sha": "abc1234",
+    "sha": "db59b3da03d05275f6850945aeafefa2cd150c57",
     "branch": "main",
-    "output": "[main abc1234] feat(cli): add parser",
+    "git_command": "git commit -m \"feat(cli): add parser\"",
+    "git_argv": ["git", "commit", "-m", "feat(cli): add parser"],
+    "git_cwd": "/path/to/repo",
+    "output": "[main db59b3d] feat(cli): add parser",
+    "stderr": "",
+    "output_truncated": false,
+    "stderr_truncated": false,
   },
 }
 ```
 
-`better-branch` returns `branch`, `checkout`, `worktree_path`, `created`, `git_command` and `output` instead. `state` and `result` are `null` when the run fails before they exist, and a failed run exits non-zero. `--help` prints to stdout, because the help text is the output that invocation asked for; `--version` and every other human line goes to stderr.
+- **Commit:** `planned_message` is the generated preview. After a real commit, `message` is read from Git (including hook edits, without trailing newlines) and `sha` is the full object ID. On a dry run, `message` and `sha` are `null` and `committed` is `false`. `branch` is `null` on detached HEAD.
+- **Branch/worktree:** The result includes `branch`, `checkout`, and an absolute `worktree_path` (or `null` for a branch checkout). `created` means Git created a branch; `worktree_created` means Git added a worktree, even if the branch already existed. Both are `false` in a dry run, and either can be `null` if Git fails and the effect cannot be verified. `would_create_branch` indicates that the planned command includes `-b`.
+- **Command and output:** Use `git_argv` with `git_cwd` to invoke Git without a shell; `git_command` is for display only. `output` and `stderr` are captured Git stdout and stderr, trimmed and capped at 1 MiB each; the truncation flags indicate when more was produced. Git stderr is also relayed to the CLI's stderr. Configured branch/worktree hooks have no stdin in JSON mode and send their output only to stderr. JSON commits call Git directly, without `overrides.shell`.
+- **Failures:** `state` and `result` are `null` if the operation failed before they were available. `ok: false` does not imply rollback: for example, a failed worktree post-hook still reports the created worktree. Check the result and Git state before retrying.
+
+Prompts, logs, and human-mode Git output go to stderr. `--help` still prints text to stdout; `--version` alone prints to stderr, while `--json --version` returns the JSON envelope with `state` and `result` set to `null`.
 
 ---
 

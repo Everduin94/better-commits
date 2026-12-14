@@ -61,12 +61,30 @@ export type ConfigSource = "repository" | "global" | "none";
 export type LoadedSetup = {
   config: InferOutput<typeof Config>;
   config_source: ConfigSource;
+  git_root: string;
 };
 
+class ConfigLoadError extends Error {}
+
 /* LOAD */
+export function load_human_setup(
+  cli_name: string,
+  git_args: string | string[],
+  create_config: boolean,
+): LoadedSetup {
+  try {
+    return load_setup(cli_name, git_args, create_config);
+  } catch (error) {
+    if (!(error instanceof ConfigLoadError)) throw error;
+    log_error(error.message);
+    process.exit(0);
+  }
+}
+
 export function load_setup(
   cli_name = " better-commits ",
   git_args: string | string[] = flags.git_args,
+  create_config = true,
 ): LoadedSetup {
   clear_screen();
   log_intro(`${color.bgCyan(color.black(cli_name))}`);
@@ -94,6 +112,7 @@ export function load_setup(
           }
         : repo_config,
       config_source: "repository",
+      git_root: root,
     };
   }
 
@@ -102,53 +121,55 @@ export function load_setup(
     return {
       config: global_config,
       config_source: "global",
+      git_root: root,
     };
   }
 
   const default_config = parse(Config, {});
-  log_step(`Config not found. Generating default ${CONFIG_FILE_NAME} at $HOME`);
-  fs.writeFileSync(home_path, DEFAULT_CONFIG_TEMPLATE);
+  if (create_config) {
+    log_step(
+      `Config not found. Generating default ${CONFIG_FILE_NAME} at $HOME`,
+    );
+    fs.writeFileSync(home_path, DEFAULT_CONFIG_TEMPLATE);
+  }
   return {
     config: default_config,
     config_source: "none",
+    git_root: root,
   };
 }
 
 function read_config_from_path(config_path: string) {
-  let res = null;
+  let res: unknown;
   try {
     const config_text = fs.readFileSync(config_path, "utf8");
     const jsonc =
       config_text.charCodeAt(0) === 0xfeff ? config_text.slice(1) : config_text;
     res = JSON.parse(stripJsonComments(jsonc, { trailingCommas: true }));
   } catch (err) {
-    log_error(
-      `Invalid JSON/JSONC config file at ${config_path}. Exiting.\n` + err,
+    throw new ConfigLoadError(
+      `Invalid JSON/JSONC config file at ${config_path}: ${err}`,
+      {
+        cause: err,
+      },
     );
-    process.exit(0);
   }
 
-  return validate_config(res);
-}
-
-function validate_config(config: unknown): InferOutput<typeof Config> {
   try {
-    return parse(Config, config);
+    return parse(Config, res);
   } catch (err) {
-    if (err instanceof ValiError) {
-      const first_issue_path = err.issues[0].path ?? [];
-      const dot_path = first_issue_path
-        .map((item: { key?: unknown }) => item.key)
-        .filter(
-          (key: unknown): key is string | number =>
-            typeof key === "string" || typeof key === "number",
-        )
-        .join(".");
-      log_error(
-        `Invalid Configuration: ${color.red(dot_path)}\n` + err.message,
-      );
-    }
-    process.exit(0);
+    if (!(err instanceof ValiError)) throw err;
+    const path = (err.issues[0].path ?? [])
+      .map((item: { key?: unknown }) => item.key)
+      .filter(
+        (key: unknown): key is string | number =>
+          typeof key === "string" || typeof key === "number",
+      )
+      .join(".");
+    throw new ConfigLoadError(
+      `Invalid Configuration at ${config_path}${path ? ` (${path})` : ""}: ${err.message}`,
+      { cause: err },
+    );
   }
 }
 /* END LOAD */

@@ -5,10 +5,11 @@ import { chdir } from "process";
 import { InferOutput, ValiError, parse } from "valibot";
 import { BranchState, CommitState, Config } from "./valibot-state";
 import {
+  load_human_setup,
   load_setup,
-  get_git_root,
   NOOP_PROMPT_CACHE,
-  ConfigSource,
+  LoadedSetup,
+  get_package_version,
 } from "./utils";
 import { BranchRunnable } from "./prompts/branch-runnable";
 import { BranchCheckoutPrompt } from "./prompts/branch-checkout.prompt";
@@ -23,16 +24,17 @@ import { branch_flags } from "./branch-args";
 import { print_help_text } from "./branch-help";
 import { log_error, log_step } from "./log";
 import { create_strict_branch_state } from "./utils/no-interactive-validation";
-import { get_package_version } from "./utils";
-import { enable_json_mode, exit_with_json, is_json_mode } from "./json-output";
+import { reject_interactive_json, run_json } from "./json-output";
+import { absolute_git_options } from "./json-git";
 import { build_branch_payload } from "./utils/json-payload";
 
 type PromptCtor = new (
   config: InferOutput<typeof Config>,
-  commit_state: InferOutput<typeof BranchState>,
+  branch_state: InferOutput<typeof BranchState>,
   prompt_cache: PromptCache,
 ) => BranchRunnable;
 
+const cli_name = " better-branch ";
 const promptCtors: PromptCtor[] = [
   BranchCheckoutPrompt,
   BranchUserPrompt,
@@ -44,48 +46,45 @@ const promptCtors: PromptCtor[] = [
   BranchConfirmPrompt,
 ];
 
-if (branch_flags.json) enable_json_mode();
+if (
+  branch_flags.json &&
+  (!branch_flags.help ||
+    branch_flags.version ||
+    branch_flags.interactive_requested)
+) {
+  const metadata = {
+    version: get_package_version(),
+    dry_run: branch_flags.dry_run,
+  };
+  let state: InferOutput<typeof BranchState> | undefined;
+  void run_json(
+    async () => {
+      reject_interactive_json(branch_flags.interactive_requested);
+      if (branch_flags.version) return build_branch_payload(metadata);
 
-if (branch_flags.json && branch_flags.interactive_requested) {
-  exit_with_json(
-    build_branch_payload({
-      version: get_package_version(),
-      dry_run: branch_flags.dry_run,
-      error:
-        "--json is non-interactive: a prompt session cannot be one json document. Drop --interactive.",
-    }),
-    1,
+      const git_options = absolute_git_options(branch_flags.git_options);
+      const { config, git_root } = load_setup(cli_name, git_options);
+      chdir(git_root);
+      state = parse(BranchState, branch_flags.branch_state);
+      const error = validate_branch_input(config, state);
+      if (error) return build_branch_payload({ ...metadata, state, error });
+
+      const prompt = new BranchConfirmPrompt(config, state, NOOP_PROMPT_CACHE);
+      const outcome = await prompt.run_json(git_options);
+      return build_branch_payload({ ...metadata, state, ...outcome });
+    },
+    (error) => build_branch_payload({ ...metadata, state, error }),
+  );
+} else if (branch_flags.version) {
+  log_step("Better Commits v" + get_package_version());
+} else {
+  void main(
+    load_human_setup(cli_name, branch_flags.git_options, !branch_flags.help),
   );
 }
 
-const { config, config_source } = load_setup(
-  " better-branch ",
-  branch_flags.git_options,
-);
-
-main(config, config_source).catch((error: unknown) => {
-  if (!is_json_mode()) throw error;
-  exit_with_json(
-    build_branch_payload({
-      version: get_package_version(),
-      dry_run: branch_flags.dry_run,
-      error: error instanceof Error ? error.message : String(error),
-    }),
-    1,
-  );
-});
-
-async function main(
-  config: InferOutput<typeof Config>,
-  config_source: ConfigSource,
-) {
-  chdir(get_git_root(branch_flags.git_options));
-
-  if (branch_flags.version) {
-    const version = get_package_version();
-    log_step("Better Commits v" + version);
-    return;
-  }
+async function main({ config, config_source, git_root }: LoadedSetup) {
+  chdir(git_root);
 
   if (branch_flags.help) {
     print_help_text(config, config_source);
@@ -93,26 +92,10 @@ async function main(
   }
 
   const branch_state = parse(BranchState, branch_flags.branch_state);
-
   if (!branch_flags.interactive) {
-    try {
-      parse(create_strict_branch_state(config), branch_state);
-    } catch (err) {
-      const message =
-        err instanceof ValiError
-          ? `Invalid branch input: ${err.message}`
-          : `Failed to validate branch input: ${err}`;
-      if (branch_flags.json) {
-        exit_with_json(
-          build_branch_payload({
-            version: get_package_version(),
-            dry_run: branch_flags.dry_run,
-            error: message,
-          }),
-          1,
-        );
-      }
-      log_error(message);
+    const error = validate_branch_input(config, branch_state);
+    if (error) {
+      log_error(error);
       process.exit(1);
     }
   }
@@ -128,6 +111,18 @@ async function main(
   }
 }
 
-// TODO: No idea what's happening here
-// If you don't use CommitState, (even in unreachable code), parse fails on Config
+function validate_branch_input(
+  config: InferOutput<typeof Config>,
+  state: InferOutput<typeof BranchState>,
+): string | undefined {
+  try {
+    parse(create_strict_branch_state(config), state);
+  } catch (err) {
+    return err instanceof ValiError
+      ? `Invalid branch input: ${err.message}`
+      : `Failed to validate branch input: ${err}`;
+  }
+}
+
+// Keep CommitState in the branch bundle (parse(Config) otherwise fails).
 void CommitState;

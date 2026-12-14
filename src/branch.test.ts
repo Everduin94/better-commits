@@ -28,11 +28,11 @@ vi.mock("@clack/prompts", () => ({
 }));
 
 vi.mock("./utils", () => ({
-  load_setup: () => ({
+  load_human_setup: () => ({
     config: parse(Config, {}),
     config_source: "repository",
+    git_root: "/repo",
   }),
-  get_git_root: () => "/repo",
   get_package_version: () => "1.2.3",
   NOOP_PROMPT_CACHE: {},
 }));

@@ -86,6 +86,18 @@ describe("parse_runtime_flags", () => {
     );
   });
 
+  it("preserves spaces and equals signs in individual Git options", () => {
+    const parsed = parse_runtime_flags([
+      "--git-dir=../repo with spaces/.git",
+      "--work-tree=../repo with spaces=1",
+    ]);
+
+    expect(parsed.git_options).toEqual([
+      "--git-dir=../repo with spaces/.git",
+      "--work-tree=../repo with spaces=1",
+    ]);
+  });
+
   it("builds git args when only one git location flag is provided", () => {
     const with_git_dir = parse_runtime_flags(["--git-dir", "/tmp/repo/.git"]);
     const with_work_tree = parse_runtime_flags(["--work-tree", "/tmp/repo"]);

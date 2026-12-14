@@ -8,6 +8,7 @@ type ParsedRuntimeFlags = {
   help: boolean;
   version: boolean;
   git_args: string;
+  git_options: string[];
   no_interactive: boolean;
   interactive_requested: boolean;
   dry_run: boolean;
@@ -49,6 +50,10 @@ class Flags {
 
   get git_args(): string {
     return this.#runtime.git_args;
+  }
+
+  get git_options(): string[] {
+    return this.#runtime.git_options;
   }
 
   get interactive(): boolean {
@@ -99,10 +104,13 @@ export function parse_runtime_flags(argv: string[]): ParsedRuntimeFlags {
     }
   });
 
+  const git_options = get_git_options(parsed["git-dir"], parsed["work-tree"]);
+
   return {
     help: parsed["help"] === true,
     version: parsed["version"] === true,
-    git_args: get_git_args(parsed["git-dir"], parsed["work-tree"]),
+    git_args: git_options.join(" "),
+    git_options,
     interactive_requested: parsed["interactive"] === true,
     no_interactive: parsed.interactive === false,
     dry_run: parsed["dry-run"] === true,
@@ -130,9 +138,12 @@ function normalize_commit_flag(
   return undefined;
 }
 
-function get_git_args(
+function get_git_options(
   git_dir: string | undefined,
   work_tree: string | undefined,
-): string {
-  return `${git_dir ? `--git-dir=${git_dir}` : ""} ${work_tree ? `--work-tree=${work_tree}` : ""}`.trim();
+): string[] {
+  return [
+    ...(git_dir ? [`--git-dir=${git_dir}`] : []),
+    ...(work_tree ? [`--work-tree=${work_tree}`] : []),
+  ];
 }
