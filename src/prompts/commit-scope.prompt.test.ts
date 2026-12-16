@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from "node:util";
 import { Effect } from "effect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parse } from "valibot";
@@ -39,13 +40,13 @@ describe("prompt_commit_scope", () => {
   it("starts from the cached scope when one was used last time", async () => {
     fake.cache.get.mockReturnValue(Effect.succeed("util"));
     await fake.run(make_prompt().program);
-    expect(fake.terminal.select).toHaveBeenCalledWith(
-      expect.objectContaining({
-        message: "Commit scope · restored from cache",
-        initialValue: "util",
-      }),
+    expect(fake.terminal.select).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ initialValue: "util" }),
       true,
     );
+    expect(
+      stripVTControlCharacters(fake.terminal.select.mock.calls[0][0].message),
+    ).toBe("Commit scope · restored from cache");
     expect(fake.cache.set).toHaveBeenCalledWith("commit_scope", "util");
     expect(branch).not.toHaveBeenCalled();
   });
@@ -53,13 +54,13 @@ describe("prompt_commit_scope", () => {
   it("starts from the scope inferred from the branch", async () => {
     branch.mockReturnValue("feat/TAC-123-cli-add-parser");
     await fake.run(make_prompt().program);
-    expect(fake.terminal.select).toHaveBeenCalledWith(
-      expect.objectContaining({
-        message: "Commit scope · inferred from branch",
-        initialValue: "cli",
-      }),
+    expect(fake.terminal.select).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ initialValue: "cli" }),
       true,
     );
+    expect(
+      stripVTControlCharacters(fake.terminal.select.mock.calls[0][0].message),
+    ).toBe("Commit scope · inferred from branch");
   });
 
   it("falls back to the configured initial value", async () => {

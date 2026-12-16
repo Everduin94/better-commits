@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from "node:util";
 import { describe, expect, it } from "vitest";
 import { parse } from "valibot";
 import { format_branch_help } from "./branch-help";
@@ -5,11 +6,13 @@ import { Config } from "./valibot-state";
 
 describe("format_branch_help", () => {
   it("shows the current branch with the inferred type, scope and ticket", () => {
-    const output = format_branch_help(
-      parse(Config, {}),
-      "repository",
-      "1.2.3",
-      "everduin94/feat/ABC-123-app-parser",
+    const output = stripVTControlCharacters(
+      format_branch_help(
+        parse(Config, {}),
+        "repository",
+        "1.2.3",
+        "everduin94/feat/ABC-123-app-parser",
+      ),
     );
     expect(output).toContain("better-branch v1.2.3");
     expect(output).toContain("everduin94/feat/ABC-123-app-parser");
