@@ -1,69 +1,49 @@
-import { execSync } from "child_process";
-import { InferOutput } from "valibot";
-import { branch_flags } from "./branch-args";
-import { BranchState, Config } from "./valibot-state";
-import { render_hook_command } from "./utils/render-hook-command";
-import { log_error, log_info } from "./log";
+import { Effect, Result } from "effect";
+import { action_error } from "./errors";
+import type { BranchData, ConfigData, RunMode } from "./model";
+import { Commands } from "./services/commands";
+import { Terminal } from "./services/terminal";
+import { branch_hook, render_hook_command } from "./utils/render-hook-command";
 
-export class BranchHooks {
-  #pre_commands: string[];
-  #post_commands: string[];
-  #shell?: string;
-
-  constructor(
-    config: InferOutput<typeof Config>,
-    branch_state: InferOutput<typeof BranchState>,
-    private readonly stdin: "inherit" | "ignore" = "inherit",
-  ) {
-    const is_worktree = branch_state.checkout === "worktree";
-    const pre_commands = is_worktree
-      ? config.worktree_pre_commands
-      : config.branch_pre_commands;
-    const post_commands = is_worktree
-      ? config.worktree_post_commands
-      : config.branch_post_commands;
-
-    this.#shell = config.overrides.shell;
-    this.#pre_commands = this.#render_commands(pre_commands, branch_state);
-    this.#post_commands = this.#render_commands(post_commands, branch_state);
-  }
-
-  run_pre(): void {
-    this.#run_commands(
-      this.#pre_commands,
-      "Something went wrong when executing pre-commands: ",
+export const run_branch_hooks = Effect.fnUntraced(function* (
+  phase: "pre" | "post",
+  config: ConfigData,
+  state: BranchData,
+  cwd: string,
+  mode: RunMode,
+) {
+  const terminal = yield* Terminal;
+  const commands = yield* Commands;
+  const templates = config[`${state.checkout}_${phase}_commands`];
+  for (const template of templates) {
+    const display = render_hook_command(template, state);
+    if (mode.dry_run) {
+      yield* terminal.log("info", `Dry run: ${display}`);
+      continue;
+    }
+    const result = yield* Effect.result(
+      commands.hook(
+        cwd,
+        branch_hook(template, state),
+        mode.json ? "ignore" : "inherit",
+        config.overrides.shell,
+      ),
+    );
+    let error: string;
+    if (Result.isFailure(result)) {
+      error = result.failure.message;
+    } else {
+      const { status, signal } = result.success;
+      if (status === 0) continue;
+      error = signal
+        ? `Command was terminated by ${signal}`
+        : `Command exited with status ${status}`;
+    }
+    const detail = `Something went wrong when executing ${phase}-commands: ${display}\n${error}`;
+    if (!mode.json) return yield* action_error(detail);
+    yield* terminal.log("error", detail);
+    return yield* action_error(
+      `${phase === "pre" ? "Pre" : "Post"}-hook failed: ${error}`,
     );
   }
-
-  run_post(): void {
-    this.#run_commands(
-      this.#post_commands,
-      "Something went wrong when executing post-commands: ",
-    );
-  }
-
-  #render_commands(
-    commands: string[],
-    branch_state: InferOutput<typeof BranchState>,
-  ): string[] {
-    return commands.map((command) =>
-      render_hook_command(command, branch_state),
-    );
-  }
-
-  #run_commands(commands: string[], error_message: string): void {
-    commands.forEach((command) => {
-      if (branch_flags.dry_run) {
-        log_info(`Dry run: ${command}`);
-        return;
-      }
-
-      try {
-        execSync(command, { stdio: [this.stdin, 2, 2], shell: this.#shell });
-      } catch (err) {
-        log_error(`${error_message}${command}\n${err}`);
-        throw err;
-      }
-    });
-  }
-}
+});

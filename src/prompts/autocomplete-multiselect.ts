@@ -237,7 +237,9 @@ class AutocompleteMultiselectPrompt<Value> extends AutocompletePrompt<
   }
 
   #restore_cursor_to_end(): void {
-    const rl = (this as unknown as { rl?: ReadLine }).rl;
+    // Clack keeps the readline handle private. Move the real cursor as well
+    // as the rendered one so Ctrl+A does not leave input at the front.
+    const rl = Reflect.get(this, "rl") as ReadLine | undefined;
     rl?.write("", { ctrl: true, name: "e" });
     this._cursor = rl?.cursor ?? this.userInput.length;
   }

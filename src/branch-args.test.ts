@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { parse_branch_runtime_flags } from "./branch-args";
 
 describe("parse_branch_runtime_flags", () => {
@@ -104,11 +104,6 @@ describe("parse_branch_runtime_flags", () => {
 });
 
 describe("--json", () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.resetModules();
-  });
-
   it("parses --json", () => {
     expect(parse_branch_runtime_flags(["--json"]).json).toBe(true);
   });
@@ -123,14 +118,8 @@ describe("--json", () => {
     );
   });
 
-  it("turns interactive mode off, prompts cannot be a single document", async () => {
-    vi.spyOn(process, "argv", "get").mockReturnValue([
-      "node",
-      "better-branch",
-      "--json",
-    ]);
-
-    const { branch_flags } = await import("./branch-args");
+  it("turns interactive mode off, prompts cannot be a single document", () => {
+    const branch_flags = parse_branch_runtime_flags(["--json"]);
 
     expect(branch_flags.json).toBe(true);
     expect(branch_flags.interactive).toBe(false);

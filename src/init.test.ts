@@ -1,132 +1,89 @@
-import fs from "fs";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Effect } from "effect";
+import { beforeEach, describe, expect, it } from "vitest";
+import { FileError } from "./services/files";
+import { Cancelled } from "./services/terminal";
+import { fake_services, git_output, repo } from "./test/fake-services";
+import { init_config } from "./workflows/init";
 
-/** log.ts hands clack stderr, so every human line carries it. */
-const STDERR = { output: process.stderr };
+let fake: ReturnType<typeof fake_services>;
+const config = "/repo/.better-commits.jsonc";
 
-const mocked = vi.hoisted(() => ({
-  writeFileSync: vi.fn<typeof fs.writeFileSync>(),
-  intro: vi.fn(),
-  outro: vi.fn(),
-  confirm: vi.fn(),
-  isCancel: vi.fn(() => false),
-  success: vi.fn(),
-  error: vi.fn(),
-  get_git_root: vi.fn(() => "/repo"),
-  get_repository_config_path: vi.fn<() => string | null>(),
-}));
-
-vi.mock("fs", () => ({
-  default: {
-    writeFileSync: mocked.writeFileSync,
-  },
-}));
-
-vi.mock("@clack/prompts", () => ({
-  intro: mocked.intro,
-  outro: mocked.outro,
-  confirm: mocked.confirm,
-  isCancel: mocked.isCancel,
-  log: {
-    success: mocked.success,
-    error: mocked.error,
-  },
-}));
-
-vi.mock("./utils", async () => {
-  const actual = await vi.importActual<typeof import("./utils")>("./utils");
-  return {
-    ...actual,
-    get_git_root: mocked.get_git_root,
-    get_repository_config_path: mocked.get_repository_config_path,
-  };
+beforeEach(() => {
+  fake = fake_services();
+  fake.git.mockReturnValue(Effect.succeed(git_output(0, "/repo\n")));
 });
 
-describe("create_init_config", () => {
-  beforeEach(() => {
-    vi.resetModules();
-    mocked.writeFileSync.mockReset();
-    mocked.intro.mockReset();
-    mocked.outro.mockReset();
-    mocked.confirm.mockReset();
-    mocked.isCancel.mockReset();
-    mocked.isCancel.mockReturnValue(false);
-    mocked.success.mockReset();
-    mocked.error.mockReset();
-    mocked.get_git_root.mockReset();
-    mocked.get_git_root.mockReturnValue("/repo");
-    mocked.get_repository_config_path.mockReset();
-  });
+function existing(path = config) {
+  fake.files.exists.mockImplementation((candidate) =>
+    Effect.succeed(path === candidate),
+  );
+}
 
-  it("creates a new config when none exists", async () => {
-    mocked.get_repository_config_path.mockReturnValue(null);
-
-    const { create_init_config } = await import("./init");
-    mocked.writeFileSync.mockClear();
-    mocked.confirm.mockClear();
-    mocked.outro.mockClear();
-
-    await create_init_config();
-
-    expect(mocked.confirm).not.toHaveBeenCalled();
-    expect(mocked.writeFileSync).toHaveBeenCalledTimes(1);
+describe("init_config", () => {
+  it("creates a new config in the resolved root when none exists", async () => {
+    await fake.run(init_config(repo));
+    expect(fake.terminal.confirm).not.toHaveBeenCalled();
+    expect(fake.files.write_text).toHaveBeenCalledExactlyOnceWith(
+      config,
+      expect.any(String),
+    );
   });
 
   it("asks before overwriting an existing config", async () => {
-    mocked.get_repository_config_path.mockReturnValue(
-      "/repo/.better-commits.jsonc",
-    );
-    mocked.confirm.mockResolvedValue(true);
-
-    const { create_init_config } = await import("./init");
-    mocked.writeFileSync.mockClear();
-    mocked.confirm.mockClear();
-    mocked.outro.mockClear();
-
-    await create_init_config();
-
-    expect(mocked.confirm).toHaveBeenCalledTimes(1);
-    expect(mocked.writeFileSync).toHaveBeenCalledWith(
-      "/repo/.better-commits.jsonc",
+    existing();
+    await fake.run(init_config(repo));
+    expect(fake.terminal.confirm).toHaveBeenCalledOnce();
+    expect(fake.files.write_text).toHaveBeenCalledExactlyOnceWith(
+      config,
       expect.any(String),
     );
   });
 
   it("writes the canonical jsonc file when a legacy json config exists", async () => {
-    mocked.get_repository_config_path.mockReturnValue(
-      "/repo/.better-commits.json",
+    existing("/repo/.better-commits.json");
+    await fake.run(init_config(repo));
+    expect(fake.terminal.confirm).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining(".better-commits.json already exists"),
     );
-    mocked.confirm.mockResolvedValue(true);
-
-    const { create_init_config } = await import("./init");
-    mocked.writeFileSync.mockClear();
-    mocked.confirm.mockClear();
-    mocked.outro.mockClear();
-
-    await create_init_config();
-
-    expect(mocked.confirm).toHaveBeenCalledTimes(1);
-    expect(mocked.writeFileSync).toHaveBeenCalledWith(
-      "/repo/.better-commits.jsonc",
+    expect(fake.files.write_text).toHaveBeenCalledExactlyOnceWith(
+      config,
       expect.any(String),
     );
   });
 
   it("does not overwrite when confirmation is declined", async () => {
-    mocked.get_repository_config_path.mockReturnValue(
-      "/repo/.better-commits.jsonc",
+    existing();
+    fake.terminal.confirm.mockReturnValue(Effect.succeed(false));
+    await fake.run(init_config(repo));
+    expect(fake.terminal.confirm).toHaveBeenCalledOnce();
+    expect(fake.files.write_text).not.toHaveBeenCalled();
+    expect(fake.terminal.log).toHaveBeenCalledWith("outro", "Cancelled");
+  });
+
+  it("cancels without writing when the terminal cancels the prompt", async () => {
+    existing();
+    fake.terminal.confirm.mockReturnValue(Effect.fail(new Cancelled()));
+    await fake.run(init_config(repo));
+    expect(fake.files.write_text).not.toHaveBeenCalled();
+    expect(fake.terminal.log).toHaveBeenCalledWith("outro", "Cancelled");
+  });
+
+  it("does not claim success after a write failure", async () => {
+    fake.files.write_text.mockReturnValue(
+      Effect.fail(
+        new FileError({ path: config, message: "permission denied" }),
+      ),
     );
-    mocked.confirm.mockResolvedValue(false);
-
-    const { create_init_config } = await import("./init");
-    mocked.writeFileSync.mockClear();
-    mocked.confirm.mockClear();
-    mocked.outro.mockClear();
-
-    await create_init_config();
-
-    expect(mocked.confirm).toHaveBeenCalledTimes(1);
-    expect(mocked.writeFileSync).not.toHaveBeenCalled();
-    expect(mocked.outro).toHaveBeenCalledWith("Cancelled", STDERR);
+    await expect(fake.run(init_config(repo))).rejects.toThrow(
+      "permission denied",
+    );
+    expect(fake.terminal.log).not.toHaveBeenCalledWith(
+      "success",
+      expect.any(String),
+    );
+    expect(fake.terminal.log).not.toHaveBeenCalledWith(
+      "outro",
+      expect.any(String),
+    );
   });
 });

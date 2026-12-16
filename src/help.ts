@@ -1,22 +1,14 @@
-import { execSync } from "child_process";
-import { InferOutput } from "valibot";
-import { flags } from "./args";
-import { get_package_version } from "./utils";
-import {
-  infer_scope_from_git,
-  infer_ticket_from_git,
-  infer_type_from_git,
-} from "./utils/infer";
-import { Config } from "./valibot-state";
 import color from "picocolors";
+import type { ConfigData, ConfigSource } from "./model";
+import { format_branch_inference, to_definition_lines } from "./utils/help";
 
-const ADDITIONAL_COMMAND_DEFINITIONS: Record<string, string> = {
+const ADDITIONAL_COMMAND_DEFINITIONS = {
   "better-branch": "Create a branch or worktree from a guided prompt flow.",
   "better-commits-init":
     "Create a .better-commits.jsonc config in this repository.",
 };
 
-const CLI_FLAG_DEFINITIONS: Record<string, string> = {
+const CLI_FLAG_DEFINITIONS = {
   "--no-interactive": "Run without tui prompts.",
   "--dry-run": "Print the commit command without creating a commit.",
   "--json":
@@ -24,7 +16,7 @@ const CLI_FLAG_DEFINITIONS: Record<string, string> = {
   "--help": "Show help information and exit.",
 };
 
-const COMMIT_FLAG_DEFINITIONS: Record<string, string> = {
+const COMMIT_FLAG_DEFINITIONS = {
   "--type": "Set commit type (can be inferred from branch).",
   "--scope": "Set commit scope (can be inferred from branch).",
   "--title": "Set commit title/description.",
@@ -39,60 +31,17 @@ const COMMIT_FLAG_DEFINITIONS: Record<string, string> = {
   "--custom-footer": "Set a custom footer line.",
 };
 
-const GIT_FLAG_DEFINITIONS: Record<string, string> = {
+const GIT_FLAG_DEFINITIONS = {
   "--git-dir": "Set the path to the .git directory.",
   "--work-tree": "Set the path to the working tree root.",
 };
 
-function to_definition_lines(definitions: Record<string, string>): string {
-  const description_column = 26;
-  const minimum_spacing = 2;
-  const indent = " ";
-
-  return Object.entries(definitions)
-    .map(([name, description]) => {
-      const spaces = Math.max(
-        minimum_spacing,
-        description_column - name.length,
-      );
-      return `${indent}${name}${" ".repeat(spaces)}${description}`;
-    })
-    .join("\n");
-}
-
-export function print_help_text(
-  config: InferOutput<typeof Config>,
-  config_source: "repository" | "global" | "none",
-) {
-  const version = get_package_version();
-
-  let branch = "(none)";
-  try {
-    branch =
-      execSync(`git ${flags.git_args} branch --show-current`, { stdio: "pipe" })
-        .toString()
-        .trim() || "(none)";
-  } catch {
-    // noop
-  }
-
-  const inferred_type =
-    infer_type_from_git(config.commit_type.options, flags.git_args) ||
-    "Unknown";
-  const inferred_ticket = config.check_ticket.infer_ticket
-    ? infer_ticket_from_git(
-        {
-          append_hashtag: config.check_ticket.append_hashtag,
-          prepend_hashtag: config.check_ticket.prepend_hashtag,
-        },
-        flags.git_args,
-      ) || "Unknown"
-    : "Infer Disabled";
-  const inferred_scope = config.commit_scope.infer_scope_from_branch
-    ? infer_scope_from_git(config.commit_scope.options, flags.git_args) ||
-      "Unknown"
-    : "Infer Disabled";
-
+export function format_help(
+  config: ConfigData,
+  config_source: ConfigSource,
+  version: string,
+  branch: string,
+): string {
   const types = config.commit_type.options
     .map((option) => option.value)
     .join(", ")
@@ -108,12 +57,11 @@ export function print_help_text(
     ADDITIONAL_COMMAND_DEFINITIONS,
   );
 
-  console.log(`
+  return `
 ${color.green(" better-commits")} ${color.gray("v" + version)}
 
 ${color.gray("BRANCH")} 
- ${branch}
- ${color.gray("Type")} ${color.blue(inferred_type)} ${color.gray("·")} ${color.gray("Scope")} ${color.cyan(inferred_scope)} ${color.gray("·")} ${color.gray("Ticket")} ${color.magenta(inferred_ticket)}
+ ${format_branch_inference(config, branch)}
 
 ${color.gray("CONFIGURATION")} 
  ${config_source}
@@ -136,5 +84,5 @@ ${git_flags}
 ${color.gray("ADDITIONAL COMMANDS")} 
 ${additional_commands}
 
-`);
+`;
 }

@@ -1,73 +1,75 @@
-import * as p from "@clack/prompts";
+import { Effect } from "effect";
 import color from "picocolors";
-import { addNewLine } from "../utils";
+import {
+  ensure_staged_changes,
+  git_add,
+  git_status,
+  type StatusFile,
+} from "../git";
+import type { ConfigData, RepoContext } from "../model";
+import { Terminal } from "../services/terminal";
 import { a_for_all_message } from "../utils/messages";
-import { ensure_staged_changes, git_add, git_status } from "../git";
-import { autocompleteMultiselect } from "./autocomplete-multiselect";
-import { Runnable } from "./runnable";
-import { log_error, log_step, log_success, USER_OUTPUT } from "../log";
 
-export class CommitStatusPrompt extends Runnable {
-  async run(): Promise<void> {
-    if (!this.#is_enabled) return;
+export const prompt_commit_status = Effect.fnUntraced(function* (
+  config: ConfigData,
+  repo: RepoContext,
+) {
+  if (!config.check_status) return;
+  const terminal = yield* Terminal;
+  const status = yield* git_status(repo);
+  yield* terminal.log(
+    "step",
+    color.black(color.bgGreen(" Checking Git Status ")),
+  );
+  yield* terminal.log(
+    "success",
+    "Changes to be committed:\n" +
+      color.green(status.index.map(file_label).join("\n")),
+  );
 
-    const status = git_status();
-    this.#log_status(status);
-
-    if (status.work_tree.length) {
-      const selected_for_staging = await this.#select_for_staging(
-        status.work_tree,
-      );
-      if (selected_for_staging.length) {
-        git_add(selected_for_staging);
-      }
-    }
-
-    ensure_staged_changes();
-  }
-
-  get #is_enabled(): boolean {
-    return this.config.check_status;
-  }
-
-  #log_status(status: { index: string[]; work_tree: string[] }): void {
-    log_step(color.black(color.bgGreen(" Checking Git Status ")));
-
-    const staged_files = this.#format_files(status.index, color.green);
-    log_success("Changes to be committed:\n" + staged_files);
-
-    if (!status.work_tree.length) return;
-    const unstaged_files = this.#format_files(status.work_tree, color.red);
-    log_error("Changes not staged for commit:\n" + unstaged_files);
-  }
-
-  #format_files(files: string[], colorize: (value: string) => string): string {
-    return files.reduce(
-      (acc, curr, index) => colorize(acc + curr + addNewLine(files, index)),
-      "",
+  if (status.work_tree.length) {
+    yield* terminal.log(
+      "error",
+      "Changes not staged for commit:\n" +
+        color.red(status.work_tree.map(file_label).join("\n")),
+    );
+    const message = "Some files have not been staged, add them now?";
+    const selected = yield* terminal.multiselect(
+      {
+        message: config.check_status_autocomplete
+          ? message
+          : a_for_all_message(message),
+        options: status.work_tree.map((file) => ({
+          value: file.path,
+          label: file_label(file),
+        })),
+        required: false,
+      },
+      config.check_status_autocomplete,
+    );
+    const paths = new Set(selected);
+    // Only stage paths from the displayed porcelain snapshot.
+    yield* git_add(
+      repo,
+      status.work_tree.filter((file) => paths.has(file.path)),
     );
   }
 
-  async #select_for_staging(work_tree: string[]): Promise<string[]> {
-    const selected_for_staging = (
-      this.config.check_status_autocomplete
-        ? await autocompleteMultiselect({
-            output: USER_OUTPUT,
-            message: "Some files have not been staged, add them now?",
-            options: work_tree.map((v) => ({ value: v, label: v })),
-            required: false,
-          })
-        : await p.multiselect({
-            output: USER_OUTPUT,
-            message: a_for_all_message(
-              "Some files have not been staged, add them now?",
-            ),
-            options: work_tree.map((v) => ({ value: v, label: v })),
-            required: false,
-          })
-    ) as string[];
+  yield* ensure_staged_changes(repo);
+});
 
-    if (p.isCancel(selected_for_staging)) process.exit(0);
-    return selected_for_staging;
-  }
+function file_label(file: StatusFile): string {
+  const target = display_path(file.path);
+  return file.renamed_from
+    ? `${display_path(file.renamed_from)} -> ${target}`
+    : target;
+}
+
+function display_path(path: string): string {
+  // Keep filename control characters out of the terminal; only argv uses raw paths.
+  if (!/\p{Cc}/u.test(path)) return path;
+  return JSON.stringify(path).replace(
+    /\p{Cc}/gu,
+    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
 }

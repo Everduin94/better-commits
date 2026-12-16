@@ -11,5 +11,11 @@
     "allowJs": true,
     "types": ["node"]
   },
-  "exclude": ["dist", "node_modules", ".svelte-kit", ".opencode"]
+  "exclude": [
+    "dist",
+    "node_modules",
+    ".svelte-kit",
+    ".opencode",
+    "tools/oxlint"
+  ]
 }

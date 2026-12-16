@@ -33,11 +33,6 @@ export type BranchResult = GitResult & {
   worktree_created: boolean | null;
 };
 
-export type OperationResult<Result> = {
-  error?: string;
-  result?: Partial<Result>;
-};
-
 export type CommitPayload = {
   schema_version: number;
   tool: "better-commits";

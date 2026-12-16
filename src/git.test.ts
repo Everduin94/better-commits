@@ -1,85 +1,45 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-/** log.ts hands clack stderr, so every human line carries it. */
-const STDERR = { output: process.stderr };
-
-const mocked = vi.hoisted(() => ({
-  error: vi.fn(),
-  execSync: vi.fn(),
-}));
-
-vi.mock("child_process", () => ({
-  execSync: mocked.execSync,
-}));
-
-vi.mock("@clack/prompts", () => ({
-  log: {
-    error: mocked.error,
-  },
-}));
-
-vi.mock("picocolors", () => ({
-  default: {
-    red: (value: string) => value,
-  },
-}));
-
-vi.mock("./args", () => ({
-  flags: {
-    git_args: "",
-  },
-}));
-
-describe("has_staged_changes", () => {
-  it("reports staged entries without exiting", async () => {
-    const { has_staged_changes } = await import("./git");
-    const exit = vi.spyOn(process, "exit");
-
-    mocked.execSync.mockReturnValue(Buffer.from("A  src/git.ts\n"));
-    expect(has_staged_changes()).toBe(true);
-
-    mocked.execSync.mockReturnValue(Buffer.from(" M src/git.ts\n"));
-    expect(has_staged_changes()).toBe(false);
-
-    expect(exit).not.toHaveBeenCalled();
-    expect(mocked.error).not.toHaveBeenCalled();
-    exit.mockRestore();
-  });
-});
+import { Effect } from "effect";
+import { describe, expect, it } from "vitest";
+import { ensure_staged_changes } from "./git";
+import { CommandError } from "./services/commands";
+import { fake_services, git_output, repo } from "./test/fake-services";
 
 describe("ensure_staged_changes", () => {
-  beforeEach(() => {
-    mocked.error.mockReset();
-    mocked.execSync.mockReset();
+  it("recognizes a change without writing a diagnostic or forcing exit", async () => {
+    const fake = fake_services();
+    fake.git.mockReturnValue(Effect.succeed(git_output(1)));
+    await expect(
+      fake.run(ensure_staged_changes(repo)),
+    ).resolves.toBeUndefined();
+    expect(fake.git).toHaveBeenCalledExactlyOnceWith(repo, [
+      "diff",
+      "--cached",
+      "--quiet",
+      "--ignore-submodules=none",
+    ]);
+    expect(fake.terminal.log).not.toHaveBeenCalled();
   });
 
-  it("does not exit when staged changes exist", async () => {
-    const { ensure_staged_changes } = await import("./git");
-    const exit = vi.spyOn(process, "exit").mockImplementation(() => {
-      throw new Error("process.exit");
+  it("returns the legacy no-changes message and human exit code as a typed failure", async () => {
+    const fake = fake_services();
+    fake.git.mockReturnValue(Effect.succeed(git_output(0)));
+    const result = await fake.run(Effect.result(ensure_staged_changes(repo)));
+    expect(result).toMatchObject({
+      failure: {
+        message:
+          'no changes added to commit (use "git add" and/or "git commit -a")',
+        human_exit_code: 0,
+      },
     });
-
-    mocked.execSync.mockReturnValue(Buffer.from("A  src/git.ts\n"));
-
-    ensure_staged_changes();
-
-    expect(exit).not.toHaveBeenCalled();
-    expect(mocked.error).not.toHaveBeenCalled();
   });
 
-  it("exits early when no staged changes exist", async () => {
-    const { ensure_staged_changes } = await import("./git");
-    const exit = vi.spyOn(process, "exit").mockImplementation(() => {
-      throw new Error("process.exit");
-    });
-
-    mocked.execSync.mockReturnValue(Buffer.from(" M src/git.ts\n"));
-
-    expect(() => ensure_staged_changes()).toThrow("process.exit");
-    expect(mocked.error).toHaveBeenCalledWith(
-      'no changes added to commit (use "git add" and/or "git commit -a")',
-      STDERR,
+  it("distinguishes failed Git from a clean index", async () => {
+    const fake = fake_services();
+    fake.git.mockReturnValue(
+      Effect.fail(new CommandError({ message: "git not found" })),
     );
-    expect(exit).toHaveBeenCalledWith(0);
+    await expect(fake.run(ensure_staged_changes(repo))).rejects.toThrow(
+      "Failed to check staged changes: git not found",
+    );
   });
 });
