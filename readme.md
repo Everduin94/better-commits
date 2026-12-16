@@ -273,7 +273,7 @@ To create a **repository-specific config**, navigate to the root of your project
   /* BRANCH FIELDS */
   // Optional shell commands to run before / after creating branches or worktrees
   // - Variables: {{USER}}, {{TYPE}}, {{SCOPE}}, {{DESCRIPTION}}, {{TICKET}}, {{BRANCH-VERSION}}, {{CHECKOUT}}
-  // - Values are shell-quoted automatically: {{TICKET}} --> 'JIRA-123'
+  // - Use tokens as unquoted arguments or argument segments. Values are passed as data.
   "branch_pre_commands": [],
   "branch_post_commands": [],
   "worktree_pre_commands": [],
@@ -342,7 +342,7 @@ To create a **repository-specific config**, navigate to the root of your project
 
   /* OTHER FIELDS */
   "overrides": {
-    // Useful on Windows or for shells with different multiline behavior
+    // Optional shell for configured hooks and the human commit flow
     "shell": "/bin/sh",
   },
 }
@@ -411,6 +411,10 @@ Configure commands to run before or after creating a branch or worktree:
   "worktree_post_commands": ["npm run setup -- --ticket={{TICKET}}"],
 }
 ```
+
+Hooks are trusted shell scripts. Use exact tokens as argument data, without adding quotes around a token or evaluating it as shell code. Branch hooks and worktree pre-hooks run at the repository root; a worktree post-hook runs in the new worktree. A dry run displays hooks without executing them.
+
+If an existing hook puts a token inside quoted code, move it to a separate argument. For example, replace `python3 -c 'print("{{TICKET}}")'` with `python3 -c 'import sys; print(sys.argv[1])' {{TICKET}}`. Token values are not interpolated into the Python source.
 
 ## 💡 Tips & Tricks
 
@@ -509,6 +513,7 @@ better-commits --json --type feat --scope cli --title "add parser" | jq -er 'sel
 - **Branch/worktree:** The result includes `branch`, `checkout`, and an absolute `worktree_path` (or `null` for a branch checkout). `created` means Git created a branch; `worktree_created` means Git added a worktree, even if the branch already existed. Both are `false` in a dry run, and either can be `null` if Git fails and the effect cannot be verified. `would_create_branch` indicates that the planned command includes `-b`.
 - **Command and output:** Use `git_argv` with `git_cwd` to invoke Git without a shell; `git_command` is for display only. `output` and `stderr` are captured Git stdout and stderr, trimmed and capped at 1 MiB each; the truncation flags indicate when more was produced. Git stderr is also relayed to the CLI's stderr. Configured branch/worktree hooks have no stdin in JSON mode and send their output only to stderr. JSON commits call Git directly, without `overrides.shell`.
 - **Failures:** `state` and `result` are `null` if the operation failed before they were available. `ok: false` does not imply rollback: for example, a failed worktree post-hook still reports the created worktree. Check the result and Git state before retrying.
+- **Interruption:** On POSIX, SIGINT (exit 130) or SIGTERM (exit 143) may leave stdout empty. This is not rollback: a commit or checkout may already have changed Git state.
 
 Prompts, logs, and human-mode Git output go to stderr. `--help` still prints text to stdout; `--version` alone prints to stderr, while `--json --version` returns the JSON envelope with `state` and `result` set to `null`.
 
@@ -520,9 +525,9 @@ Prompts, logs, and human-mode Git output go to stderr. `--help` still prints tex
 
 `TTY initialization failed: uv_tty_init returned EBADF (bad file descriptor)`. This may happen because you're running something like git-bash on Windows. Try another terminal/command-prompt or `winpty` to see if its still an issue.
 
-#### Multi-line
+#### Shell override
 
-If you are having issues with multilines for commits on windows, you can override the shell via your `.better-commits.jsonc` config.
+Git receives multiline commit messages as literal arguments; no shell override is required for multiline support. For human commits and configured hooks you can still select Git Bash in `.better-commits.jsonc`. Git itself launches the editor configured through `core.editor`, `GIT_EDITOR`, or `EDITOR`.
 
 Example
 

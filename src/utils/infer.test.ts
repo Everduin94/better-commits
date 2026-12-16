@@ -1,244 +1,156 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-vi.mock("child_process", () => ({
-  execSync: vi.fn(),
-  execFileSync: vi.fn(),
-}));
-
-vi.mock("../args", () => ({
-  flags: {
-    interactive: false,
-    git_args: "--git-dir=/tmp/repo/.git --work-tree=/tmp/repo",
-  },
-}));
-
-import { execFileSync, execSync } from "child_process";
+import { Effect } from "effect";
+import { describe, expect, it } from "vitest";
 import { parse } from "valibot";
+import { invocation_repo, optional_current_branch } from "../git";
+import { CommandError } from "../services/commands";
+import { fake_services, git_output, repo } from "../test/fake-services";
 import { Config } from "../valibot-state";
 import {
   infer_not_interactive,
-  infer_scope_from_git,
-  infer_ticket_from_git,
-  infer_type_from_git,
+  infer_scope_from_branch,
+  infer_ticket_from_branch,
+  infer_type_from_branch,
 } from "./infer";
 
-const execSyncMock = vi.mocked(execSync);
-const execFileSyncMock = vi.mocked(execFileSync);
+const no_hashtag = { append_hashtag: false, prepend_hashtag: "Never" } as const;
+const types = [{ value: "feat" }, { value: "fix" }];
 
-describe("infer", () => {
-  beforeEach(() => {
-    execSyncMock.mockReset();
-    execFileSyncMock.mockReset();
-  });
+it('prepends hashtags for inferred tickets when prepend_hashtag is "Always"', () => {
+  expect(
+    infer_ticket_from_branch("feat/127-cli-bombshell-args", {
+      ...no_hashtag,
+      prepend_hashtag: "Always",
+    }),
+  ).toBe("#127");
+});
 
-  it('prepends hashtags for inferred tickets when prepend_hashtag is "Always"', () => {
-    execSyncMock.mockReturnValue(Buffer.from("feat/127-cli-bombshell-args\n"));
+it('returns plain inferred tickets when prepend_hashtag is "Never"', () => {
+  expect(infer_ticket_from_branch("feat/ABC-123-add-parser", no_hashtag)).toBe(
+    "ABC-123",
+  );
+});
 
-    const result = infer_ticket_from_git(
-      {
-        append_hashtag: false,
-        prepend_hashtag: "Always",
-      },
-      "--git-dir=/tmp/repo/.git --work-tree=/tmp/repo",
-    );
+it("infers commit types from a branch name", () => {
+  expect(
+    infer_type_from_branch("everduin94/feat/ABC-123-add-parser", types),
+  ).toBe("feat");
+});
 
-    expect(result).toBe("#127");
-  });
-
-  it('returns plain inferred tickets when prepend_hashtag is "Never"', () => {
-    execSyncMock.mockReturnValue(Buffer.from("feat/ABC-123-add-parser\n"));
-
-    const result = infer_ticket_from_git(
-      {
-        append_hashtag: false,
-        prepend_hashtag: "Never",
-      },
-      "--git-dir=/tmp/repo/.git --work-tree=/tmp/repo",
-    );
-
-    expect(result).toBe("ABC-123");
-  });
-
-  it("infers commit types from the current branch", () => {
-    execSyncMock.mockReturnValue(
-      Buffer.from("everduin94/feat/ABC-123-add-parser\n"),
-    );
-
-    const result = infer_type_from_git(
-      [{ value: "feat" }, { value: "fix" }],
-      "--git-dir=/tmp/repo/.git --work-tree=/tmp/repo",
-    );
-
-    expect(result).toBe("feat");
-  });
-
+describe("scope inference", () => {
   it("infers commit scopes after ticket from branch descriptions", () => {
-    execSyncMock.mockReturnValue(
-      Buffer.from("everduin94/feat/CXP-12345-avf-fix-filters\n"),
-    );
-
-    const result = infer_scope_from_git(
-      [{ value: "app" }, { value: "avf" }],
-      "--git-dir=/tmp/repo/.git --work-tree=/tmp/repo",
-    );
-
-    expect(result).toBe("avf");
+    expect(
+      infer_scope_from_branch("everduin94/feat/CXP-12345-avf-fix-filters", [
+        { value: "app" },
+        { value: "avf" },
+      ]),
+    ).toBe("avf");
   });
 
   it("falls back to standalone scope words elsewhere in the branch", () => {
-    execSyncMock.mockReturnValue(
-      Buffer.from("everduin94/feat/server/ABC-123-add-parser\n"),
-    );
-
-    const result = infer_scope_from_git(
-      [{ value: "app" }, { value: "server" }],
-      "--git-dir=/tmp/repo/.git --work-tree=/tmp/repo",
-    );
-
-    expect(result).toBe("server");
+    expect(
+      infer_scope_from_branch("everduin94/feat/server/ABC-123-add-parser", [
+        { value: "app" },
+        { value: "server" },
+      ]),
+    ).toBe("server");
   });
 
   it("infers commit scopes separated by underscores", () => {
-    execSyncMock.mockReturnValue(Buffer.from("feat/TICKET_app_desc\n"));
-
-    const result = infer_scope_from_git(
-      [{ value: "app" }, { value: "server" }],
-      "--git-dir=/tmp/repo/.git --work-tree=/tmp/repo",
-    );
-
-    expect(result).toBe("app");
+    expect(
+      infer_scope_from_branch("feat/TICKET_app_desc", [
+        { value: "app" },
+        { value: "server" },
+      ]),
+    ).toBe("app");
   });
 
   it("does not infer scopes from partial branch words", () => {
-    execSyncMock.mockReturnValue(
-      Buffer.from("feat/application/ABC-123-add-parser\n"),
-    );
-
-    const result = infer_scope_from_git(
-      [{ value: "app" }, { value: "server" }],
-      "--git-dir=/tmp/repo/.git --work-tree=/tmp/repo",
-    );
-
-    expect(result).toBe("");
+    expect(
+      infer_scope_from_branch("feat/application/ABC-123-add-parser", [
+        { value: "app" },
+        { value: "server" },
+      ]),
+    ).toBe("");
   });
 
   it("does not infer scopes from partial suffix matches before a slash", () => {
-    execSyncMock.mockReturnValue(
-      Buffer.from("feat/myapp/ABC-123-add-parser\n"),
-    );
-
-    const result = infer_scope_from_git(
-      [{ value: "app" }, { value: "server" }],
-      "--git-dir=/tmp/repo/.git --work-tree=/tmp/repo",
-    );
-
-    expect(result).toBe("");
+    expect(
+      infer_scope_from_branch("feat/myapp/ABC-123-add-parser", [
+        { value: "app" },
+        { value: "server" },
+      ]),
+    ).toBe("");
   });
 
   it("handles scope values containing regex metacharacters", () => {
-    execSyncMock.mockReturnValue(
-      Buffer.from("feat/ui.v2/ABC-123-add-parser\n"),
-    );
-
-    const result = infer_scope_from_git(
-      [{ value: "ui.v2" }, { value: "server" }],
-      "--git-dir=/tmp/repo/.git --work-tree=/tmp/repo",
-    );
-
-    expect(result).toBe("ui.v2");
+    expect(
+      infer_scope_from_branch("feat/ui.v2/ABC-123-add-parser", [
+        { value: "ui.v2" },
+        { value: "server" },
+      ]),
+    ).toBe("ui.v2");
   });
 
   it("prefers longer scope matches", () => {
-    execSyncMock.mockReturnValue(
-      Buffer.from("feat/api-v2/ABC-123-add-parser\n"),
-    );
-
-    const result = infer_scope_from_git(
-      [{ value: "api" }, { value: "api-v2" }],
-      "--git-dir=/tmp/repo/.git --work-tree=/tmp/repo",
-    );
-
-    expect(result).toBe("api-v2");
+    expect(
+      infer_scope_from_branch("feat/api-v2/ABC-123-add-parser", [
+        { value: "api" },
+        { value: "api-v2" },
+      ]),
+    ).toBe("api-v2");
   });
+});
 
-  it("infers a bracketed ticket separated by an underscore", () => {
-    execSyncMock.mockReturnValue(Buffer.from("feat/ABC-[12]_add-parser\n"));
+it("infers a bracketed ticket separated by an underscore", () => {
+  expect(infer_ticket_from_branch("feat/ABC-[12]_add-parser", no_hashtag)).toBe(
+    "ABC-[12]",
+  );
+});
 
-    const result = infer_ticket_from_git(
-      {
-        append_hashtag: false,
-        prepend_hashtag: "Never",
-      },
-      "--git-dir=/tmp/repo/.git --work-tree=/tmp/repo",
-    );
+it("infers a bracketed ticket at the start of the branch", () => {
+  expect(infer_ticket_from_branch("ABC-[12]_add-parser", no_hashtag)).toBe(
+    "ABC-[12]",
+  );
+});
 
-    expect(result).toBe("ABC-[12]");
-  });
-
-  it("infers a bracketed ticket at the start of the branch", () => {
-    execSyncMock.mockReturnValue(Buffer.from("ABC-[12]_add-parser\n"));
-
-    const result = infer_ticket_from_git(
-      {
-        append_hashtag: false,
-        prepend_hashtag: "Never",
-      },
-      "--git-dir=/tmp/repo/.git --work-tree=/tmp/repo",
-    );
-
-    expect(result).toBe("ABC-[12]");
-  });
-
-  it("reads the branch through execFileSync when git args are an array", () => {
-    execFileSyncMock.mockReturnValue(Buffer.from("feat/ABC-123-add-parser\n"));
-
-    const result = infer_type_from_git(
-      [{ value: "feat" }, { value: "fix" }],
-      ["--git-dir=/tmp/repo/.git", "--work-tree=/tmp/repo"],
-    );
-
-    expect(execFileSyncMock).toHaveBeenCalledWith(
-      "git",
-      [
-        "--git-dir=/tmp/repo/.git",
-        "--work-tree=/tmp/repo",
-        "branch",
-        "--show-current",
+it("reads the branch through the Git adapter with explicit cwd and literal options", async () => {
+  const fake = fake_services();
+  const context = invocation_repo("/tmp/caller/subdir", [
+    "--git-dir=../../repo with spaces/.git",
+    "--work-tree=../../repo with spaces",
+  ]);
+  fake.git.mockReturnValue(
+    Effect.succeed(git_output(0, "feat/ABC-123-add-parser\n")),
+  );
+  const branch = await fake.run(optional_current_branch(context));
+  expect(fake.git).toHaveBeenCalledExactlyOnceWith(
+    {
+      cwd: "/tmp/caller/subdir",
+      git_options: [
+        "--git-dir=/tmp/caller/subdir/../../repo with spaces/.git",
+        "--work-tree=/tmp/caller/subdir/../../repo with spaces",
       ],
-      { stdio: "pipe" },
-    );
-    expect(execSyncMock).not.toHaveBeenCalled();
-    expect(result).toBe("feat");
-  });
+    },
+    ["branch", "--show-current"],
+  );
+  expect(infer_type_from_branch(branch, types)).toBe("feat");
+});
 
-  it("infers nothing when git cannot report the current branch", () => {
-    execSyncMock.mockImplementation(() => {
-      throw new Error("not a git repository");
-    });
+it("infers nothing when Git cannot report the current branch", async () => {
+  const fake = fake_services();
+  fake.git.mockReturnValue(
+    Effect.fail(new CommandError({ message: "not a git repository" })),
+  );
+  expect(
+    infer_type_from_branch(await fake.run(optional_current_branch(repo)), [
+      { value: "feat" },
+    ]),
+  ).toBe("");
+});
 
-    const result = infer_type_from_git(
-      [{ value: "feat" }],
-      "--git-dir=/tmp/repo/.git --work-tree=/tmp/repo",
-    );
-
-    expect(result).toBe("");
-  });
-
-  it("builds no-interactive inferred state using current config settings", () => {
-    execSyncMock.mockReturnValue(
-      Buffer.from("feat/127-app-cli-bombshell-args\n"),
-    );
-
-    const config = parse(Config, {
-      check_ticket: {
-        prepend_hashtag: "Always",
-      },
-    });
-
-    expect(infer_not_interactive(config)).toEqual({
-      ticket: "#127",
-      type: "feat",
-      scope: "app",
-    });
-  });
+it("builds no-interactive inferred state using current config settings", () => {
+  const config = parse(Config, { check_ticket: { prepend_hashtag: "Always" } });
+  expect(
+    infer_not_interactive(config, "feat/127-app-cli-bombshell-args"),
+  ).toEqual({ ticket: "#127", type: "feat", scope: "app" });
 });

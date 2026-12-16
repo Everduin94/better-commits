@@ -1,22 +1,31 @@
-import { spawnSync } from "child_process";
-
-export function validate_branch_name(
-  branch_name: string | undefined,
+/** Clack needs a synchronous hint. The workflow still asks Git to validate the assembled name. */
+export function branch_component_error(
+  name: string | undefined,
 ): string | undefined {
-  if (!branch_name) return;
+  if (!name) return;
+  if (
+    name === "HEAD" ||
+    name.startsWith("-") ||
+    name.endsWith(".") ||
+    /[~^:?*[\\]/u.test(name) ||
+    has_forbidden_ascii(name) ||
+    name.includes("..") ||
+    name.includes("@{") ||
+    name
+      .split("/")
+      .some(
+        (segment) =>
+          !segment || segment.startsWith(".") || segment.endsWith(".lock"),
+      )
+  ) {
+    return `'${name}' is not a valid branch name [git-check-ref-format]`;
+  }
+}
 
-  const result = spawnSync(
-    "git",
-    ["check-ref-format", "--branch", branch_name],
-    { encoding: "utf8" },
-  );
-
-  if (result.status === 0 && result.stdout?.trim() === branch_name) return;
-
-  const error =
-    result.stderr?.trim().replace(/^fatal:\s*/, "") ||
-    result.error?.message ||
-    `'${branch_name}' is not a valid branch name`;
-
-  return `${error} [git-check-ref-format]`;
+function has_forbidden_ascii(name: string): boolean {
+  for (const char of name) {
+    const code = char.charCodeAt(0);
+    if (code <= 0x20 || code === 0x7f) return true;
+  }
+  return false;
 }

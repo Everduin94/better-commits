@@ -6,8 +6,8 @@ export default defineConfig({
   minify: true,
   dts: false,
   deps: {
-    alwaysBundle: ["valibot"],
-    onlyBundle: ["valibot"],
+    alwaysBundle: ["valibot", "effect"],
+    onlyBundle: ["valibot", "effect"],
   },
   outDir: "./dist",
   outExtensions: () => ({ js: ".js" }),

@@ -3,3 +3,7 @@ build
 coverage
 node_modules
 dist
+
+# Preserve vendored HumanLayer lint plugin source.
+tools/oxlint/anti-slop
+tools/oxlint/automation

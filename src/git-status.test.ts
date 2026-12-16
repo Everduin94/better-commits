@@ -1,122 +1,176 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Effect, Layer } from "effect";
+import { beforeEach, describe, expect, it } from "vitest";
+import { git_add, git_status } from "./git";
+import { CommandError, Commands } from "./services/commands";
+import { Terminal } from "./services/terminal";
+import { fake_services, git_output, repo } from "./test/fake-services";
 
-/** log.ts hands clack stderr, so every human line carries it. */
-const STDERR = { output: process.stderr };
-
-const mocked = vi.hoisted(() => ({
-  success: vi.fn(),
-  error: vi.fn(),
-  execSync: vi.fn(),
-}));
-
-vi.mock("child_process", () => ({
-  execSync: mocked.execSync,
-}));
-
-vi.mock("@clack/prompts", () => ({
-  log: {
-    success: mocked.success,
-    error: mocked.error,
-  },
-}));
-
-vi.mock("picocolors", () => ({
-  default: {
-    green: (value: string) => value,
-    red: (value: string) => value,
-  },
-}));
-
-vi.mock("./args", () => ({
-  flags: {
-    git_args: "",
-  },
-}));
+let fake: ReturnType<typeof fake_services>;
+beforeEach(() => {
+  fake = fake_services();
+});
 
 describe("git_status", () => {
-  beforeEach(() => {
-    mocked.error.mockReset();
-    mocked.execSync.mockReset();
+  it("splits staged and unstaged entries from the NUL-delimited porcelain output", async () => {
+    fake.git.mockReturnValue(
+      Effect.succeed(
+        git_output(0, "M  src/args.ts\0 M src/git.ts\0?? src/new.ts\0"),
+      ),
+    );
+    expect(await fake.run(git_status(repo))).toEqual({
+      index: [{ path: "src/args.ts" }],
+      work_tree: [{ path: "src/git.ts" }, { path: "src/new.ts" }],
+    });
+    expect(fake.git).toHaveBeenCalledExactlyOnceWith(repo, [
+      "status",
+      "--porcelain=v1",
+      "-z",
+    ]);
   });
 
-  it("splits staged and unstaged entries from the porcelain output", async () => {
-    const { git_status } = await import("./git");
-
-    mocked.execSync.mockReturnValue(
-      Buffer.from("M  src/args.ts\n M src/git.ts\n?? src/new.ts\n\n"),
+  it("reports Git status failures instead of presenting an empty status list", async () => {
+    fake.git.mockReturnValue(
+      Effect.fail(new CommandError({ message: "not a git repository" })),
     );
+    await expect(fake.run(git_status(repo))).rejects.toThrow(
+      "Failed to git status: not a git repository",
+    );
+  });
 
-    expect(git_status()).toEqual({
-      index: ["src/args.ts"],
-      work_tree: ["src/git.ts", "src/new.ts"],
+  it("consumes rename pairs without mixing the source and target paths", async () => {
+    fake.git.mockReturnValue(
+      Effect.succeed(
+        git_output(
+          0,
+          "RM new file\0old file\0 R new unstaged\0old unstaged\0?? line\nbreak\0",
+        ),
+      ),
+    );
+    expect(await fake.run(git_status(repo))).toEqual({
+      index: [{ path: "new file", renamed_from: "old file" }],
+      work_tree: [
+        { path: "new file" },
+        { path: "new unstaged", renamed_from: "old unstaged" },
+        { path: "line\nbreak" },
+      ],
     });
   });
 
-  it("reports the failure and returns empty lists when git status throws", async () => {
-    const { git_status } = await import("./git");
-
-    mocked.execSync.mockImplementation(() => {
-      throw new Error("not a git repository");
-    });
-
-    expect(git_status()).toEqual({ index: [], work_tree: [] });
-    expect(mocked.error).toHaveBeenCalledWith(
-      expect.stringContaining("Failed to git status"),
-      STDERR,
-    );
-    expect(mocked.error).toHaveBeenCalledWith(
-      expect.stringContaining("not a git repository"),
-      STDERR,
-    );
-  });
+  it.each([{ stdout_truncated: true }, { stdout_valid_utf8: false }])(
+    "refuses lossy status before staging: %o",
+    async (override) => {
+      fake.git.mockReturnValue(
+        Effect.succeed({ ...git_output(0, "?? plausible\0"), ...override }),
+      );
+      await expect(fake.run(git_status(repo))).rejects.toThrow(
+        /truncated or contained non-UTF-8/,
+      );
+    },
+  );
 });
 
 describe("git_add", () => {
-  beforeEach(() => {
-    mocked.success.mockReset();
-    mocked.error.mockReset();
-    mocked.execSync.mockReset();
-  });
-
-  it("stages the files it is given", async () => {
-    const { git_add } = await import("./git");
-
-    mocked.execSync.mockReturnValue(Buffer.from(""));
-
-    git_add(["src/args.ts", "src/git.ts"]);
-
-    expect(mocked.execSync).toHaveBeenCalledWith(
-      "git  add src/args.ts src/git.ts",
-      { stdio: "pipe" },
+  it("stages only the literal files it is given", async () => {
+    fake.git.mockReturnValue(Effect.succeed(git_output()));
+    const paths = [
+      "src/args.ts",
+      "src/git.ts",
+      "--all",
+      ":(glob)*",
+      "space and \n line",
+    ];
+    await fake.run(
+      git_add(
+        repo,
+        paths.map((path) => ({ path })),
+      ),
     );
-    expect(mocked.success).toHaveBeenCalledWith(
+    expect(fake.git).toHaveBeenCalledExactlyOnceWith(repo, [
+      "--literal-pathspecs",
+      "add",
+      "--",
+      ...paths,
+    ]);
+    expect(fake.terminal.log).toHaveBeenCalledWith(
+      "success",
       "Changes successfully staged",
-      STDERR,
     );
   });
 
   it("does nothing when there is no file to stage", async () => {
-    const { git_add } = await import("./git");
-
-    git_add([]);
-
-    expect(mocked.execSync).not.toHaveBeenCalled();
-    expect(mocked.success).not.toHaveBeenCalled();
-  });
-
-  it("reports the failure when git add throws", async () => {
-    const { git_add } = await import("./git");
-
-    mocked.execSync.mockImplementation(() => {
-      throw new Error("index.lock exists");
-    });
-
-    git_add(["src/args.ts"]);
-
-    expect(mocked.error).toHaveBeenCalledWith(
-      "Failed to stage changes",
-      STDERR,
+    await fake.run(git_add(repo, []));
+    expect(fake.git).not.toHaveBeenCalled();
+    expect(fake.terminal.log).not.toHaveBeenCalledWith(
+      "success",
+      expect.any(String),
     );
-    expect(mocked.success).not.toHaveBeenCalled();
   });
+
+  it("reports the failure when git add fails", async () => {
+    fake.git.mockReturnValue(
+      Effect.fail(new CommandError({ message: "index.lock exists" })),
+    );
+    await expect(
+      fake.run(git_add(repo, [{ path: "src/args.ts" }])),
+    ).rejects.toThrow("Failed to stage changes: index.lock exists");
+    expect(fake.terminal.log).not.toHaveBeenCalledWith(
+      "success",
+      expect.any(String),
+    );
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "round-trips literal status paths without staging unrelated files",
+    async () => {
+      const cwd = mkdtempSync(join(tmpdir(), "better-commits-staging-"));
+      const run = (args: string[]) =>
+        execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" });
+      try {
+        run(["init", "--quiet", "--template="]);
+        const selected = [
+          "--all",
+          ":(glob)*",
+          "$(printf expansion)\nfile",
+          "leading space ",
+        ];
+        for (const path of [...selected, "unrelated.txt"])
+          writeFileSync(join(cwd, path), "contents");
+        const test_repo = { ...repo, cwd };
+        const terminal = Layer.succeed(Terminal, {
+          banner: () => Effect.void,
+          log: () => Effect.void,
+          note: () => Effect.void,
+          diagnostic: () => Effect.void,
+          confirm: () => Effect.die("unexpected prompt"),
+          text: () => Effect.die("unexpected prompt"),
+          select: () => Effect.die("unexpected prompt"),
+          multiselect: () => Effect.die("unexpected prompt"),
+        });
+        const program = Effect.gen(function* () {
+          const status = yield* git_status(test_repo);
+          yield* git_add(
+            test_repo,
+            status.work_tree.filter(({ path }) => selected.includes(path)),
+          );
+        });
+        await Effect.runPromise(
+          program.pipe(
+            Effect.provide(Layer.mergeAll(Commands.layer, terminal)),
+          ),
+        );
+        expect(
+          run(["diff", "--cached", "--name-only", "-z"])
+            .split("\0")
+            .filter(Boolean)
+            .sort(),
+        ).toEqual(selected.sort());
+      } finally {
+        rmSync(cwd, { recursive: true, force: true });
+      }
+    },
+  );
 });

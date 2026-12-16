@@ -26,5 +26,11 @@ jobs:
       - name: Check formatting
         run: npm run lint
 
+      - name: Typecheck
+        run: npm run typecheck
+
       - name: Run ESLint
         run: npm run lint:eslint
+
+      - name: Run type-aware Oxlint and Effect rules
+        run: npm run lint:oxlint

@@ -184,7 +184,7 @@ export const DEFAULT_CONFIG_TEMPLATE = `{
   /* BRANCH FIELDS */
   // Optional shell commands to run before / after creating branches or worktrees
   // - Variables: {{USER}}, {{TYPE}}, {{SCOPE}}, {{DESCRIPTION}}, {{TICKET}}, {{BRANCH-VERSION}}, {{CHECKOUT}}
-  // - Values are shell-quoted automatically: {{TICKET}} --> 'JIRA-123'
+  // - Use tokens as unquoted arguments or argument segments. Values are passed as data.
   "branch_pre_commands": [],
   "branch_post_commands": [],
   "worktree_pre_commands": [],
@@ -253,7 +253,7 @@ export const DEFAULT_CONFIG_TEMPLATE = `{
 
   /* OTHER FIELDS */
   "overrides": {
-    // Useful on Windows or for shells with different multiline behavior
+    // Optional shell for configured hooks and the human commit flow
     "shell": "/bin/sh"
   }
 }
