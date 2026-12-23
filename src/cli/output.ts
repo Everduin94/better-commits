@@ -1,9 +1,10 @@
 import type { Writable } from "node:stream";
 import type { JsonPayload } from "../utils/json-payload";
+import type { PullRequestPayload } from "../utils/pr/output";
 
 export type CliOutput = {
   exit_code: number;
-  stdout?: string | JsonPayload;
+  stdout?: string | JsonPayload | PullRequestPayload;
 };
 
 export async function flush_output(

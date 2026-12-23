@@ -50,6 +50,7 @@ To run the CLI in your terminal:
 ```sh
 better-commits # Create a new commit
 better-branch # Create a new branch / worktree
+better-pull-request --dry-run # Pick a PR template for your commit type
 ```
 
 `better-commits` will prompt a series of questions. These prompts will build a commit message, which you can preview, before confirming the commit. - To better understand these prompts and their intention, read [Conventional Commits Summary](https://www.conventionalcommits.org/en/v1.0.0-beta.4/#summary)
@@ -61,7 +62,7 @@ For documentation on passing commit values to `better-commits` via the CLI, see 
 > [!TIP]
 > The `--no-interactive` flag, allows automated workflows or AI agents like OpenCode and Claude Code, to use better-commits to generate consistent commit messages using less tokens.
 >
-> Run `better-commits --help` / `better-branch --help` for more information.
+> Run `better-commits --help`, `better-branch --help` or `better-pull-request --help` for more information.
 
 ## ⚙️ Configuration
 
@@ -341,6 +342,11 @@ To create a **repository-specific config**, navigate to the root of your project
   },
 
   /* OTHER FIELDS */
+  "pull_request": {
+    // Optional type -> repo-relative template path
+    "templates": { "feat": ".github/PULL_REQUEST_TEMPLATE/change.md" },
+  },
+
   "overrides": {
     // Optional shell for configured hooks and the human commit flow
     "shell": "/bin/sh",
@@ -416,6 +422,25 @@ Hooks are trusted shell scripts. Use exact tokens as argument data, without addi
 
 If an existing hook puts a token inside quoted code, move it to a separate argument. For example, replace `python3 -c 'print("{{TICKET}}")'` with `python3 -c 'import sys; print(sys.argv[1])' {{TICKET}}`. Token values are not interpolated into the Python source.
 
+## 📬 Better Pull Request
+
+Pick a GitHub PR template from the conventional commit type.
+
+```sh
+better-pull-request --json --dry-run
+```
+
+```text
+.github/
+  PULL_REQUEST_TEMPLATE/
+    feat.md
+    fix.md
+  pull_request_template.md
+```
+
+- The first conventional commit since the comparison base sets the title and type. If none matched, use the head commit, then the branch name for type. For a stacked PR, set `--base` or Git's `branch.<name>.gh-merge-base`.
+- The CLI reads templates from the checkout (`.github/`, then root, then `docs/`). Use `--template` or `pull_request.templates` to override the type match. Without a match, use `pull_request_template.md` or the commit body.
+
 ## 💡 Tips & Tricks
 
 ### Building / Versioning
@@ -475,7 +500,7 @@ better-branch --no-interactive --type feat --scope cli --ticket TAC-123 --descri
 
 ### JSON Output
 
-`--json` (both commands) writes one complete JSON document to stdout after the operation finishes. Exit status is `0` for `ok: true` and `1` for `ok: false`, including config and hook failures. `--json` implies `--no-interactive`, rejects an explicit `--interactive`, and leaves the interactive prompt cache alone.
+`--json` (`better-commits`, `better-branch`, and `better-pull-request`) writes one complete JSON document to stdout after the operation finishes. Exit status is `0` for `ok: true` and `1` for `ok: false`, including config and hook failures. `--json` implies `--no-interactive`, rejects an explicit `--interactive`, and leaves the interactive prompt cache alone.
 
 ```bash
 set -o pipefail
@@ -485,7 +510,7 @@ better-commits --json --type feat --scope cli --title "add parser" | jq -er 'sel
 ```jsonc
 {
   "schema_version": 1,
-  "tool": "better-commits", // or "better-branch"
+  "tool": "better-commits", // or "better-branch" or "better-pull-request"
   "command": "commit", // or "branch"
   "version": "1.26.1",
   "ok": true,
@@ -510,6 +535,7 @@ better-commits --json --type feat --scope cli --title "add parser" | jq -er 'sel
 ```
 
 - **Commit:** `planned_message` is the generated preview. After a real commit, `message` is read from Git (including hook edits, without trailing newlines) and `sha` is the full object ID. On a dry run, `message` and `sha` are `null` and `committed` is `false`. `branch` is `null` on detached HEAD.
+- **Pull request:** `command` is `pull-request`. A plan includes the title, body, selected template and its source.
 - **Branch/worktree:** The result includes `branch`, `checkout`, and an absolute `worktree_path` (or `null` for a branch checkout). `created` means Git created a branch; `worktree_created` means Git added a worktree, even if the branch already existed. Both are `false` in a dry run, and either can be `null` if Git fails and the effect cannot be verified. `would_create_branch` indicates that the planned command includes `-b`.
 - **Command and output:** Use `git_argv` with `git_cwd` to invoke Git without a shell; `git_command` is for display only. `output` and `stderr` are captured Git stdout and stderr, trimmed and capped at 1 MiB each; the truncation flags indicate when more was produced. Git stderr is also relayed to the CLI's stderr. Configured branch/worktree hooks have no stdin in JSON mode and send their output only to stderr. JSON commits call Git directly, without `overrides.shell`.
 - **Failures:** `state` and `result` are `null` if the operation failed before they were available. `ok: false` does not imply rollback: for example, a failed worktree post-hook still reports the created worktree. Check the result and Git state before retrying.

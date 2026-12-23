@@ -137,7 +137,7 @@ function json_output(payload: JsonPayload): CliOutput {
   return { exit_code: payload.ok ? 0 : 1, stdout: payload };
 }
 
-const read_version = Effect.fnUntraced(function* (path: string) {
+export const read_version = Effect.fnUntraced(function* (path: string) {
   const files = yield* Files;
   const text = yield* files
     .read_text(path)

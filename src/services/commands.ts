@@ -65,7 +65,13 @@ export class Commands extends Context.Service<
           stdio,
         });
       }
-      return run_process("git", argv, { cwd: repo.cwd, stdio });
+      return run_process("git", argv, {
+        cwd: repo.cwd,
+        stdio,
+        env: repo.local_only
+          ? { ...process.env, GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "" }
+          : undefined,
+      });
     },
     hook(cwd, hook, stdin, shell) {
       return Effect.suspend(() => run_hook(cwd, hook, stdin, shell));

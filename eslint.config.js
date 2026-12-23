@@ -70,7 +70,7 @@ export default ts.config(
     files: [
       "src/workflows/**/*.ts",
       "src/prompts/**/*.ts",
-      "src/cli/command.ts",
+      "src/cli/*command.ts",
       "src/git.ts",
       "src/branch-hooks.ts",
     ],

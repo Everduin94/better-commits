@@ -1,0 +1,19 @@
+import { Schema } from "effect";
+
+export class PullRequestError extends Schema.TaggedError<
+  PullRequestError,
+  { readonly brand: unique symbol }
+>()("PullRequestError", {
+  code: Schema.Literals([
+    "INVALID_ARGUMENT",
+    "CONFIG_INVALID",
+    "TEMPLATE_INVALID",
+    "GIT_ERROR",
+    "INTERNAL_ERROR",
+  ]),
+  message: Schema.String,
+}) {}
+
+export function pr_error(code: PullRequestError["code"], message: string) {
+  return new PullRequestError({ code, message });
+}

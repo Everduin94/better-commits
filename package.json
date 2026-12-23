@@ -26,6 +26,7 @@
     "better-commits-init": "./dist/init.js",
     "better-commits": "./dist/index.js",
     "better-branch": "./dist/branch.js",
+    "better-pull-request": "./dist/pull-request.js",
     "bcommits": "./dist/index.js",
     "git-bc": "./dist/index.js"
   },

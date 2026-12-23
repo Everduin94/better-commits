@@ -4,6 +4,7 @@ import { format_branch_inference, to_definition_lines } from "./utils/help";
 
 const ADDITIONAL_COMMAND_DEFINITIONS = {
   "better-branch": "Create a branch or worktree from a guided prompt flow.",
+  "better-pull-request": "Pick a pull request template for your commit type.",
   "better-commits-init":
     "Create a .better-commits.jsonc config in this repository.",
 };

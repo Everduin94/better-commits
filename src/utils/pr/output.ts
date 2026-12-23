@@ -1,0 +1,61 @@
+import type { PullRequestError } from "../../pull-request-error";
+import { JSON_SCHEMA_VERSION } from "../json-payload";
+import type { TemplateSelection } from "./selection";
+
+type Comparison = { ref: string; sha: string; commit_count: number | null };
+
+export type PrState = {
+  type: string | null;
+  type_source: "flag" | "branch_commits" | "head_commit" | "branch_name" | null;
+  scope: string | null;
+  ticket: string | null;
+  head: string;
+  head_sha: string | null;
+  base: string | null;
+  compare: Comparison | null;
+};
+
+export type PrResult = {
+  kind: "plan";
+  template: string | null;
+  template_source: TemplateSelection["source"];
+  title: string;
+  body: string;
+  ready: boolean;
+  warnings: string[];
+  created: false;
+};
+
+export type PullRequestPayload = {
+  schema_version: number;
+  tool: "better-pull-request";
+  command: "pull-request";
+  version: string;
+  ok: boolean;
+  dry_run: boolean;
+  error: string | null;
+  error_code: PullRequestError["code"] | null;
+  state: PrState | null;
+  result: PrResult | null;
+};
+
+export function build_pr_payload(
+  version: string,
+  dry_run: boolean,
+  state: PrState | null = null,
+  result: PrResult | null = null,
+  error?: PullRequestError,
+): PullRequestPayload {
+  return {
+    schema_version: JSON_SCHEMA_VERSION,
+    tool: "better-pull-request",
+    command: "pull-request",
+    version,
+    ok: !error,
+    dry_run,
+    error: error?.message ?? null,
+    error_code: error?.code ?? null,
+    state,
+    result,
+  };
+}

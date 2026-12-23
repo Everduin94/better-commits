@@ -49,6 +49,14 @@ export function fake_services() {
     read_text: vi.fn<Files["Service"]["read_text"]>((path) =>
       Effect.fail(new FileError({ path, message: `Missing file: ${path}` })),
     ),
+    read_template: vi.fn<Files["Service"]["read_template"]>((_root, path) =>
+      Effect.fail(
+        new FileError({ path, message: `Missing template: ${path}` }),
+      ),
+    ),
+    list_directory: vi.fn<Files["Service"]["list_directory"]>(() =>
+      Effect.succeed([]),
+    ),
     write_text: vi.fn<Files["Service"]["write_text"]>(() => Effect.void),
     realpath: vi.fn<Files["Service"]["realpath"]>((path) =>
       Effect.succeed(resolve(path)),
