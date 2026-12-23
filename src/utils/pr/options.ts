@@ -7,8 +7,17 @@ const BOOLEAN_FLAGS = [
   "interactive",
   "no-interactive",
   "dry-run",
+  "draft",
+  "no-draft",
 ] as const;
-const VALUE_FLAGS = ["type", "template", "title", "base"] as const;
+const VALUE_FLAGS = [
+  "type",
+  "template",
+  "title",
+  "base",
+  "head",
+  "repo",
+] as const;
 
 type BooleanFlag = (typeof BOOLEAN_FLAGS)[number];
 type ValueFlag = (typeof VALUE_FLAGS)[number];
@@ -71,6 +80,14 @@ export function parse_pr_options(argv: readonly string[]): PrOptions {
   const template = values.get("template");
   if (template && !is_template_path(template))
     error ??= "--template must be a repo-relative .md or .txt path.";
+  if (flags.has("draft") && flags.has("no-draft"))
+    error ??= "Use either --draft or --no-draft, not both.";
+  const head = values.get("head");
+  if (head?.includes(":") && !/^[a-z\d][a-z\d-]*:[^:]+$/i.test(head))
+    error ??= "--head must be BRANCH or OWNER:BRANCH.";
+  const repo = values.get("repo");
+  if (repo && !/^(?:[a-z\d.-]+(?::\d+)?\/)?[\w.-]+\/[\w.-]+$/i.test(repo))
+    error ??= "--repo must be [HOST/]OWNER/REPO.";
   const title = values.get("title");
   if (title && /[\r\n]/.test(title)) error ??= "--title must be one line.";
   return { flags, values, error };

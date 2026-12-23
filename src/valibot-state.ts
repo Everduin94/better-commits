@@ -240,6 +240,7 @@ export const Config = v.object({
   ),
   pull_request: v.optional(
     v.object({
+      draft: v.optional(v.boolean()),
       templates: v.optional(
         v.record(
           v.pipe(v.string(), v.regex(PR_TYPE_PATTERN)),

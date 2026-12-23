@@ -149,6 +149,7 @@ describe("git_add", () => {
           log: () => Effect.void,
           note: () => Effect.void,
           diagnostic: () => Effect.void,
+          can_prompt: Effect.succeed(false),
           confirm: () => Effect.die("unexpected prompt"),
           text: () => Effect.die("unexpected prompt"),
           select: () => Effect.die("unexpected prompt"),

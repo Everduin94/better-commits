@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -10,7 +11,7 @@ import {
 } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import type { PullRequestPayload } from "./utils/pr/output";
@@ -21,6 +22,7 @@ let root: string;
 let cwd: string;
 let home: string;
 let env: NodeJS.ProcessEnv;
+let gh_log: string;
 
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "better-pr-")));
@@ -41,6 +43,30 @@ beforeEach(() => {
     NODE_OPTIONS: "",
     NO_COLOR: "1",
   };
+  const bin = join(root, "bin");
+  mkdirSync(bin);
+  gh_log = join(root, "gh.jsonl");
+  env.PATH = `${bin}${delimiter}${process.env.PATH ?? ""}`;
+  env.TEST_GH_LOG = gh_log;
+  env.TEST_GH_MODE = "ok";
+  writeFileSync(
+    join(bin, "gh"),
+    `#!/usr/bin/env node
+const fs = require('node:fs');
+const body = fs.readFileSync(0, 'utf8');
+fs.appendFileSync(process.env.TEST_GH_LOG, JSON.stringify({
+  argv: process.argv.slice(2), cwd: process.cwd(), body, prompts_disabled: process.env.GH_PROMPT_DISABLED,
+}) + '\\n');
+const mode = process.env.TEST_GH_MODE;
+if (mode === 'ok' || mode === 'partial') console.log('https://example.invalid/owner/repo/pull/42');
+if (mode === 'partial') console.log('extra output after the URL');
+if (mode === 'fail' || mode === 'partial') {
+  console.error('head missing');
+  process.exitCode = 23;
+}
+`,
+    { mode: 0o755 },
+  );
   git("init", "--quiet", "--initial-branch=main", "--template=");
   git("config", "user.name", "PR CLI Tests");
   git("config", "user.email", "pr-cli@example.invalid");
@@ -414,12 +440,158 @@ it("prints static help outside a repository without reading config", () => {
   );
 });
 
-it("reports strict flag errors in JSON and only offers dry runs", () => {
+it("reports strict flag errors in JSON and requires an explicit script mode", () => {
   expect(document(run(["--json", "--types=feat"]), false)).toMatchObject({
     error_code: "INVALID_ARGUMENT",
     error: expect.stringContaining("Unknown flag"),
   });
-  expect(document(run(["--json"]), false).error).toContain(
-    "isn't available yet",
+  expect(run([])).toMatchObject({
+    status: 1,
+    stdout: "",
+    stderr: expect.stringContaining(
+      "Use --json --dry-run to preview, or --json to create.",
+    ),
+  });
+  expect(existsSync(gh_log)).toBe(false);
+});
+
+it("defaults draft from home only when the repo has no draft preference", () => {
+  writeFileSync(
+    join(home, ".better-commits.json"),
+    JSON.stringify({ pull_request: { draft: true } }),
   );
+  const path = join(cwd, ".better-commits.json");
+  const argv = ["--json", "--dry-run"];
+  writeFileSync(path, "{}");
+  expect(document(run(argv)).result?.gh_argv).toContain("--draft");
+  writeFileSync(path, JSON.stringify({ pull_request: { draft: false } }));
+  expect(document(run(argv)).result?.gh_argv).not.toContain("--draft");
+});
+
+it("uses origin/HEAD as a compare hint, not a gh target or push check", () => {
+  git("branch", "-m", "trunk");
+  git("update-ref", "refs/remotes/origin/trunk", "HEAD");
+  git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
+  git("checkout", "-qb", "feat/topic");
+  commit("feat: topic");
+  git("update-ref", "refs/remotes/fork/feat/topic", "HEAD");
+  git("config", "branch.feat/topic.remote", "fork");
+  git("config", "branch.feat/topic.merge", "refs/heads/feat/topic");
+  const outcome = run([
+    "--json",
+    "--dry-run",
+    "--repo=other/repo",
+    "--head=fork:feat/topic",
+  ]);
+  expect(document(outcome)).toMatchObject({
+    state: {
+      base: null,
+      compare: { ref: "refs/remotes/origin/trunk", commit_count: 1 },
+    },
+    result: {
+      gh_argv: [
+        "gh",
+        "pr",
+        "create",
+        "--title",
+        "feat: topic",
+        "--body-file",
+        "-",
+        "--head",
+        "fork:feat/topic",
+        "--repo",
+        "other/repo",
+      ],
+    },
+  });
+  expect(outcome.stderr).not.toMatch(/pushed|in.sync/);
+  expect(existsSync(gh_log)).toBe(false);
+});
+
+it.skipIf(process.platform === "win32")(
+  "passes the preview argv, cwd and body to the fake gh once",
+  () => {
+    git("checkout", "-qb", "feat/topic");
+    commit("feat: topic");
+    git("config", "branch.feat/topic.gh-merge-base", "main");
+    git("checkout", "--quiet", "--detach");
+    expect(document(run(["--json", "--dry-run"]), false).error).toContain(
+      "Pass --head",
+    );
+    const title = 'Keep "quotes" and $(touch expanded) literal';
+    const body = "Test body\r\n$HOME\r\n";
+    writeFileSync(join(cwd, "pull_request_template.md"), body);
+    writeFileSync(
+      join(cwd, ".better-commits.json"),
+      JSON.stringify({ pull_request: { draft: true } }),
+    );
+    const directory = join(cwd, "nested");
+    mkdirSync(directory);
+    const args = [
+      "--json",
+      "--head=owner:feat/topic",
+      "--repo=owner/repo",
+      `--title=${title}`,
+    ];
+    const plan = document(run([...args, "--dry-run"], directory));
+    expect(plan.result?.gh_argv).toContain("--draft");
+    expect(existsSync(gh_log)).toBe(false);
+    const created = document(run([...args, "--no-draft"], directory));
+    const argv = [
+      "pr",
+      "create",
+      "--title",
+      title,
+      "--body-file",
+      "-",
+      "--head",
+      "owner:feat/topic",
+      "--base",
+      "main",
+      "--repo",
+      "owner/repo",
+    ];
+    expect(created.result).toMatchObject({
+      kind: "create",
+      created: true,
+      gh_argv: ["gh", ...argv],
+      gh_cwd: cwd,
+      body,
+      url: "https://example.invalid/owner/repo/pull/42",
+      number: 42,
+    });
+    expect(JSON.parse(readFileSync(gh_log, "utf8"))).toEqual({
+      argv,
+      cwd,
+      body,
+      prompts_disabled: "1",
+    });
+    expect(existsSync(join(cwd, "expanded"))).toBe(false);
+  },
+);
+
+it.skipIf(process.platform === "win32").each([
+  ["fail", "GH_FAILED", null],
+  ["partial", "GH_FAILED", true],
+  ["unknown", "GH_RESULT_UNKNOWN", null],
+] as const)("keeps the plan when fake gh reports %s", (mode, code, created) => {
+  env.TEST_GH_MODE = mode;
+  const outcome = run(["--json", "--head=owner:main"]);
+  const payload = document(outcome, false);
+  expect(payload).toMatchObject({
+    error_code: code,
+    result: {
+      title: "Initial commit",
+      created,
+      number: created ? 42 : null,
+      url: created ? "https://example.invalid/owner/repo/pull/42" : null,
+    },
+  });
+  expect(readFileSync(gh_log, "utf8").trim().split("\n")).toHaveLength(1);
+  if (code === "GH_FAILED") {
+    expect(outcome.stderr).toContain("head missing");
+    expect(payload.error).toContain("head missing");
+    expect(payload.error).toContain("Push the head branch first");
+    expect(payload.error).not.toContain("git push");
+  }
 });

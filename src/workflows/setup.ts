@@ -127,5 +127,9 @@ function merge_config(local: ConfigData, global: ConfigData): ConfigData {
     overrides: global.overrides.shell ? global.overrides : local.overrides,
     confirm_with_editor: global.confirm_with_editor,
     cache_last_value: global.cache_last_value,
+    pull_request: {
+      ...local.pull_request,
+      draft: local.pull_request.draft ?? global.pull_request.draft,
+    },
   };
 }

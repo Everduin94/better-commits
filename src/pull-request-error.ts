@@ -10,6 +10,9 @@ export class PullRequestError extends Schema.TaggedError<
     "TEMPLATE_INVALID",
     "GIT_ERROR",
     "INTERNAL_ERROR",
+    "PROMPT_ERROR",
+    "GH_FAILED",
+    "GH_RESULT_UNKNOWN",
   ]),
   message: Schema.String,
 }) {}

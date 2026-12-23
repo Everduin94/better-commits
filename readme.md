@@ -50,7 +50,7 @@ To run the CLI in your terminal:
 ```sh
 better-commits # Create a new commit
 better-branch # Create a new branch / worktree
-better-pull-request --dry-run # Pick a PR template for your commit type
+better-pull-request # Open a PR with the template for your commit type
 ```
 
 `better-commits` will prompt a series of questions. These prompts will build a commit message, which you can preview, before confirming the commit. - To better understand these prompts and their intention, read [Conventional Commits Summary](https://www.conventionalcommits.org/en/v1.0.0-beta.4/#summary)
@@ -343,6 +343,8 @@ To create a **repository-specific config**, navigate to the root of your project
 
   /* OTHER FIELDS */
   "pull_request": {
+    // Default to a draft PR (otherwise false)
+    "draft": false,
     // Optional type -> repo-relative template path
     "templates": { "feat": ".github/PULL_REQUEST_TEMPLATE/change.md" },
   },
@@ -424,9 +426,10 @@ If an existing hook puts a token inside quoted code, move it to a separate argum
 
 ## 📬 Better Pull Request
 
-Pick a GitHub PR template from the conventional commit type.
+Open a GitHub PR with the template for your commit type.
 
 ```sh
+better-commits && better-pull-request
 better-pull-request --json --dry-run
 ```
 
@@ -440,6 +443,9 @@ better-pull-request --json --dry-run
 
 - The first conventional commit since the comparison base sets the title and type. If none matched, use the head commit, then the branch name for type. For a stacked PR, set `--base` or Git's `branch.<name>.gh-merge-base`.
 - The CLI reads templates from the checkout (`.github/`, then root, then `docs/`). Use `--template` or `pull_request.templates` to override the type match. Without a match, use `pull_request_template.md` or the commit body.
+
+- Install and sign in to [GitHub CLI](https://cli.github.com/), then push the head branch yourself. Review the preview and confirm (default No). `--json` and `--no-interactive` create without confirmation; `--dry-run` never calls `gh`.
+- `--base` or `gh-merge-base` sets the PR target; otherwise `gh` uses the repo default. Use `--head OWNER:BRANCH` and `--repo OWNER/REPO` for forks. `--draft` and `--no-draft` override `pull_request.draft` (repo, then home). Check GitHub before retrying a failed create.
 
 ## 💡 Tips & Tricks
 

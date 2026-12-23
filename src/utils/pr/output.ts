@@ -16,14 +16,18 @@ export type PrState = {
 };
 
 export type PrResult = {
-  kind: "plan";
+  kind: "plan" | "create";
   template: string | null;
   template_source: TemplateSelection["source"];
   title: string;
   body: string;
   ready: boolean;
   warnings: string[];
-  created: false;
+  gh_argv: string[];
+  gh_cwd: string;
+  created: boolean | null;
+  url: string | null;
+  number: number | null;
 };
 
 export type PullRequestPayload = {

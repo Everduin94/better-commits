@@ -3,7 +3,7 @@ import { error_message } from "../errors";
 import type { Invocation } from "../model";
 import { pr_error, type PullRequestError } from "../pull-request-error";
 import { Terminal } from "../services/terminal";
-import { PR_HELP } from "../utils/pr/help";
+import { display_text, PR_HELP } from "../utils/pr/help";
 import type { PrOptions } from "../utils/pr/options";
 import { build_pr_payload } from "../utils/pr/output";
 import { run_pull_request } from "../workflows/pull-request";
@@ -27,7 +27,7 @@ export const pull_request_program = Effect.fnUntraced(function* (
           stdout: build_pr_payload(version, dry_run, null, null, error),
         })
       : terminal
-          .log("error", error.message)
+          .log("error", display_text(error.message))
           .pipe(Effect.as<CliOutput>({ exit_code: 1 }));
   if (options.error)
     return yield* fail(pr_error("INVALID_ARGUMENT", options.error));
@@ -38,11 +38,13 @@ export const pull_request_program = Effect.fnUntraced(function* (
     return { exit_code: 0 };
   }
   if (flags.has("help")) return { exit_code: 0, stdout: PR_HELP };
-  if (!dry_run)
+  const scripted = json || flags.has("no-interactive");
+  const interactive = !scripted && (yield* terminal.can_prompt);
+  if (!interactive && !scripted && (!dry_run || flags.has("interactive")))
     return yield* fail(
       pr_error(
         "INVALID_ARGUMENT",
-        "Creating a pull request isn't available yet. Use --dry-run.",
+        "Interactive mode needs a terminal. Use --json --dry-run to preview, or --json to create.",
       ),
     );
 
@@ -53,18 +55,29 @@ export const pull_request_program = Effect.fnUntraced(function* (
       invocation.home,
       true,
     );
-    const { state, result } = yield* run_pull_request(repo, config, options, {
+    if (interactive) yield* terminal.banner(" better-pull-request ");
+    const outcome = yield* run_pull_request(repo, config, options, {
       json,
-      interactive: false,
+      interactive,
       dry_run,
     });
-    if (!json) return { exit_code: 0 };
-    return {
-      exit_code: 0,
-      stdout: build_pr_payload(version, dry_run, state, result),
-    };
+    if (json)
+      return {
+        exit_code: outcome.error ? 1 : 0,
+        stdout: build_pr_payload(
+          version,
+          dry_run,
+          outcome.state,
+          outcome.result,
+          outcome.error,
+        ),
+      };
+    if (outcome.error) return yield* fail(outcome.error);
+    return { exit_code: 0 };
   }).pipe(
     Effect.catchTags({
+      Cancelled: () => Effect.succeed<CliOutput>({ exit_code: 0 }),
+      PromptError: (error) => fail(pr_error("PROMPT_ERROR", error.message)),
       ActionError: (error) => fail(pr_error("GIT_ERROR", error.message)),
       ConfigError: (error) => fail(pr_error("CONFIG_INVALID", error.message)),
       FileError: (error) => fail(pr_error("CONFIG_INVALID", error.message)),

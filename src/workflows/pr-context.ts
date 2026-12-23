@@ -138,20 +138,36 @@ const incomplete_shallow_range = Effect.fnUntraced(function* (
   return Boolean(boundary.trim());
 });
 
+export const remote_branch_warning = Effect.fnUntraced(function* (
+  repo: RepoContext,
+  head: string,
+) {
+  const branch = head.slice(head.indexOf(":") + 1);
+  const refs = yield* git_text(repo, [
+    "for-each-ref",
+    "--format=%(refname)",
+    `refs/remotes/*/${branch}`,
+  ]);
+  if (!refs.split("\n").some((ref) => ref.endsWith(`/${branch}`)))
+    return `No cached remote branch for ${head}; push it first if needed.`;
+});
+
 export const pr_context = Effect.fnUntraced(function* (
   repo: RepoContext,
   config: ConfigData,
   options: PrOptions,
 ) {
-  const branch = (yield* git_text(repo, [
-    "branch",
-    "--show-current",
-  ])).trimEnd();
-  if (!branch)
+  const head_flag = options.values.get("head");
+  const head =
+    head_flag ??
+    (yield* git_text(repo, ["branch", "--show-current"])).trimEnd();
+  if (!head)
     return yield* pr_error(
       "GIT_ERROR",
-      "Detached HEAD. Check out the branch to plan its pull request.",
+      "Detached HEAD. Pass --head or check out a branch.",
     );
+  const branch = head.slice(head.indexOf(":") + 1);
+  if (head_flag) yield* check_branch(repo, branch, "--head");
   const base_flag = options.values.get("base");
   const base =
     base_flag ??
@@ -206,6 +222,7 @@ export const pr_context = Effect.fnUntraced(function* (
     : "";
   return resolve_pr_context(config, options, {
     branch,
+    head,
     head_sha: sha || null,
     base: base || null,
     compare: comparison && {

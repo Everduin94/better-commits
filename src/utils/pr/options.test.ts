@@ -14,6 +14,9 @@ it.each([
   [["--template=/pull_request_template.md"], /repo-relative/],
   [["--type=two words"], /--type/],
   [["--title=one\ntwo"], /one line/],
+  [["--draft", "--no-draft"], /not both/],
+  [["--head=one:two:three"], /BRANCH or OWNER:BRANCH/],
+  [["--repo=example"], /OWNER\/REPO/],
 ])("rejects invalid arguments %j", (args, message) => {
   expect(parse_pr_options(args).error).toMatch(message);
 });
