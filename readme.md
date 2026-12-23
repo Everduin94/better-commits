@@ -445,6 +445,8 @@ For example, `feat.md`:
 
 ```md
 ## Why
+
+<!-- What breaks without this change? -->
 {{why}}
 
 ## How tested
@@ -458,6 +460,7 @@ For example, `feat.md`:
 - `--base` or `gh-merge-base` sets the PR target; otherwise `gh` uses the repo default. Use `--head OWNER:BRANCH` and `--repo OWNER/REPO` for forks. `--draft` and `--no-draft` override `pull_request.draft` (repo, then home). Check GitHub before retrying a failed create.
 
 - `{{why}}` is required; `{{how_tested?}}` is optional. Use `--describe --json` to find the fields, then pass values like `--var-how-tested "Ran the unit tests"`. A dry run shows missing fields; create stops until they're filled.
+- The comment directly above a field on its own line is the field's hint in prompts and its `description` in `--describe --json` and the commit `handoff`. Nothing can sit between them, not even a blank line. Comments with `{{` are skipped as commented-out fields, and a field used twice with different comments gets no hint. Comments stay in the PR body.
 - Built-ins are optional: `scope`, `ticket`, `description`, `subject` and `body` are editable with `--var-*`. `type`, `branch`, `head` and `base` come from the plan. In a commit description, mark a numeric ticket with `#` or your configured brackets so it isn't mistaken for prose. GitHub's editor shows the braces as text. Use `\{{name}}` for literal braces in CLI output. Use lowercase `snake_case`; other spellings are left as written with a warning.
 
 - Use `better-commits && better-pull-request` for prompts. The JSON pipe is for scripts and agents; the producer can commit even when the PR is a dry run. To see the PR flags first, save the document and read its [`handoff`](#json-output): `better-commits --json --title "add filters" > commit.json`, then `better-pull-request --json --dry-run --var-why "..." < commit.json`. Input must match the head branch and SHA. A failed, stale or empty pipe can't create a PR; use `--no-stdin` for an ad hoc script. On POSIX, `/dev/null` (including a closed stdin that Node reopens as `/dev/null`) counts as ad hoc; other redirected character devices don't.
@@ -565,7 +568,7 @@ better-commits --json --type feat --scope cli --title "add parser" | jq -er 'sel
 - **Commit:** `planned_message` is the generated preview. After a real commit, `message` is read from Git (including hook edits, without trailing newlines) and `sha` is the full object ID. On a dry run, `message` and `sha` are `null` and `committed` is `false`. `branch` is `null` on detached HEAD.
 - **Pull request:** `command` is `pull-request`. A plan includes the title, body, selected template and its source.
 - **Branch/worktree:** The result includes `branch`, `checkout`, and an absolute `worktree_path` (or `null` for a branch checkout). `created` means Git created a branch; `worktree_created` means Git added a worktree, even if the branch already existed. Both are `false` in a dry run, and either can be `null` if Git fails and the effect cannot be verified. `would_create_branch` indicates that the planned command includes `-b`.
-- **Handoff:** On success, `better-branch` and `better-commits` add `handoff`, the next command and its flags. `inferred` flags are already filled, so pass one only to change it. `required` is what you still need, like `{ "flag": "--title", "max_length": 54 }`, and `optional` is the rest. A flag can also list `choices` (`repeatable` for a checklist) or other flags it `requires`. `handoff` is `null` on a dry run, with `--version`, or when `ok` is false. If the checkout, config or template can't be read, `handoff.error` says why; the result and exit status don't change.
+- **Handoff:** On success, `better-branch` and `better-commits` add `handoff`, the next command and its flags. `inferred` flags are already filled, so pass one only to change it. `required` is what you still need, like `{ "flag": "--title", "max_length": 54 }`, and `optional` is the rest. A flag can also list `choices` (`repeatable` for a checklist), other flags it `requires`, or the `description` from a PR template comment. `handoff` is `null` on a dry run, with `--version`, or when `ok` is false. If the checkout, config or template can't be read, `handoff.error` says why; the result and exit status don't change.
   - After `better-branch`, run `better-commits` in `worktree_path` for a worktree; otherwise use the same directory and Git options. `max_length` assumes the inferred type, scope and ticket.
   - After `better-commits`, `"stdin": "better-commits"` means pipe this same document to `better-pull-request` in the same checkout.
 - **Command and output:** Use `git_argv` with `git_cwd` to invoke Git without a shell; `git_command` is for display only. `output` and `stderr` are captured Git stdout and stderr, trimmed and capped at 1 MiB each; the truncation flags indicate when more was produced. Git stderr is also relayed to the CLI's stderr. Configured branch/worktree hooks have no stdin in JSON mode and send their output only to stderr. JSON commits call Git directly, without `overrides.shell`.

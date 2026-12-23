@@ -2,6 +2,7 @@ const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const LIST = /^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]{1,4}/;
 
 type Fence = { marker: string; quotes: number; indent: number };
+type Lines = ReturnType<typeof markdown_lines>;
 
 // Keep offsets from the original Markdown for the renderer.
 export function markdown_lines(source: string) {
@@ -115,6 +116,19 @@ export function markdown_lines(source: string) {
       comment_open: in_comment,
     };
   });
+}
+
+// The inner text of the one complete comment that ends on the line above
+// `index` and is alone on its lines.
+export function comment_above(source: string, lines: Lines, index: number) {
+  const last = lines[index - 1];
+  if (!last?.comment) return null;
+  let first = index - 1;
+  while (lines[first - 1]?.comment_open) first--;
+  const end = last.start + last.raw.length;
+  const text = source.slice(lines[first].start, end).trim();
+  const inner = /^<!--([\s\S]*)-->$/.exec(text)?.[1];
+  return inner === undefined || /<!--|-->/.test(inner) ? null : inner;
 }
 
 function indentation(text: string) {

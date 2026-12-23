@@ -1,8 +1,9 @@
-import { markdown_lines } from "./markdown";
+import { comment_above, markdown_lines } from "./markdown";
 import { infer_structure } from "./structure";
 
 const BRACES = /(?<!\{)\{\{([^{}\r\n]*)\}\}(?!\})/g;
 const TOKEN = /^[ \t]*([a-z][a-z0-9_]*)[ \t]*(\?[ \t]*)?$/;
+const DESCRIPTION_LIMIT = 300;
 const BUILTIN_FLAGS = {
   type: null,
   branch: null,
@@ -40,6 +41,8 @@ type TextField = Answer & {
   kind: "text";
   required: boolean;
   label?: string;
+  // Plain text from the template comment right above the field.
+  description?: string;
 };
 type ChecklistField = {
   name: string;
@@ -47,6 +50,7 @@ type ChecklistField = {
   kind: "multiselect";
   required: false;
   label: string;
+  description?: string;
   choices: string[];
   value: string[];
   source: FieldSource;
@@ -74,12 +78,18 @@ export function parse_template(
   | { error: string } {
   const tokens = new Map<
     string,
-    { at: number; field: TextField; optional: boolean }
+    {
+      at: number;
+      field: TextField;
+      optional: boolean;
+      descriptions: Set<string>;
+    }
   >();
   const edits: TemplateEdit[] = [];
   const warnings = new Set<string>();
   const lines = markdown_lines(source);
-  for (const { raw, visible, start, inline } of lines) {
+  for (const [index, line] of lines.entries()) {
+    const { raw, visible, start, inline } = line;
     for (const match of visible.matchAll(BRACES)) {
       const [token, text] = match;
       const parsed = TOKEN.exec(text);
@@ -121,12 +131,27 @@ export function parse_template(
           required: !builtin && !marker,
           ...answer,
         };
-        token_field = { field, optional: Boolean(marker), at };
+        token_field = {
+          field,
+          optional: Boolean(marker),
+          at,
+          descriptions: new Set(),
+        };
         tokens.set(name, token_field);
       }
       const { field } = token_field;
       edits.push({ start: at, end, render: () => field.value ?? "" });
+      if (line.comment || visible.trim() !== token) continue;
+      const description = field_description(
+        comment_above(source, lines, index),
+      );
+      if (description) token_field.descriptions.add(description);
     }
+  }
+  // A repeated field keeps its description only if every one matches.
+  for (const { field, descriptions } of tokens.values()) {
+    const [description] = descriptions;
+    if (descriptions.size === 1) field.description = description;
   }
 
   const default_body = tokens.has("body") ? null : builtins.body.value;
@@ -155,6 +180,20 @@ export function parse_template(
       return body + source.slice(cursor);
     },
   };
+}
+
+// A comment holding a token is likely a commented-out field.
+function field_description(comment: string | null) {
+  if (comment === null || comment.includes("{{")) return null;
+  const text = comment
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\p{Cc}/gu, "\uFFFD");
+  const chars = Array.from(text);
+  if (chars.length <= DESCRIPTION_LIMIT) return text;
+  const cut = chars.slice(0, DESCRIPTION_LIMIT - 1).join("");
+  const space = cut.lastIndexOf(" ");
+  return `${space > cut.length / 2 ? cut.slice(0, space) : cut}…`;
 }
 
 export function rerun_field_flags(fields: PrField[]) {

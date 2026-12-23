@@ -1,4 +1,6 @@
+import type { Writable } from "node:stream";
 import * as p from "@clack/prompts";
+import { wrapTextWithPrefix } from "@clack/core";
 import { Context, Effect, Layer, Schema } from "effect";
 import color from "picocolors";
 import { error_message } from "../errors";
@@ -29,7 +31,9 @@ export class PromptError extends Schema.TaggedError<
 
 type PromptEffect<Value> = Effect.Effect<Value, Cancelled | PromptError>;
 type PromptOptions<Options> = Omit<Options, "input" | "output" | "signal">;
-export type TextOptions = PromptOptions<Parameters<typeof p.text>[0]>;
+export type TextOptions = PromptOptions<Parameters<typeof p.text>[0]> & {
+  hint?: string;
+};
 export type SelectOptions<Value extends string> = PromptOptions<
   Parameters<typeof p.select<Value>>[0]
 >;
@@ -86,8 +90,17 @@ export class Terminal extends Context.Service<
       ask((signal) =>
         p.confirm({ message, initialValue, signal, output: USER_OUTPUT }),
       ),
-    text: (options) =>
-      ask((signal) => p.text({ ...options, signal, output: USER_OUTPUT })),
+    text: ({ hint, ...options }) =>
+      ask((signal) =>
+        p.text({
+          ...options,
+          message: hint
+            ? hint_message(options.message, hint, USER_OUTPUT)
+            : options.message,
+          signal,
+          output: USER_OUTPUT,
+        }),
+      ),
     select: (options, autocomplete = false) =>
       ask((signal) => {
         const props = { ...options, signal, output: USER_OUTPUT };
@@ -108,6 +121,12 @@ export class Terminal extends Context.Service<
 }
 
 const EOF = Symbol("input ended");
+
+// Clack doesn't put a text prompt's extra message lines on its guide.
+export function hint_message(message: string, hint: string, output: Writable) {
+  const bar = `${color.gray(p.S_BAR)}  `;
+  return `${message}\n${wrapTextWithPrefix(output, color.dim(hint), bar)}`;
+}
 
 const ask = Effect.fnUntraced(function* <Value>(
   run: (signal: AbortSignal) => Promise<Value | symbol>,

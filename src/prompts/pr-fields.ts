@@ -82,6 +82,7 @@ export const prompt_pr_fields = Effect.fnUntraced(function* (
         field.value === null ? undefined : display_text(field.value);
       const answer = yield* terminal.text({
         message: field.required ? label : optional_message(label),
+        hint: field.description,
         initialValue,
         validate: (value) =>
           field.required && !value?.trim() ? "A value is required" : undefined,

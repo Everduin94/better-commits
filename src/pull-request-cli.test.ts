@@ -499,6 +499,50 @@ it("describes all paths but parses only the selected template", () => {
   expect(existsSync(gh_log)).toBe(false);
 });
 
+it("describes a field from the comment right above it and leaves the body as written", () => {
+  const template =
+    "## Why\n<!-- What breaks without this change? -->\n{{why}}\n\n<!-- Not adjacent -->\n\n{{notes?}}\n";
+  writeFileSync(join(cwd, "pull_request_template.md"), template);
+  const fields = document(run(["--describe", "--json"])).result?.fields;
+  expect(fields).toEqual([
+    {
+      name: "why",
+      flag: "--var-why",
+      kind: "text",
+      required: true,
+      value: null,
+      source: null,
+      description: "What breaks without this change?",
+    },
+    {
+      name: "notes",
+      flag: "--var-notes",
+      kind: "text",
+      required: false,
+      value: null,
+      source: null,
+    },
+  ]);
+  expect(fields?.[1]).not.toHaveProperty("description");
+  expect(
+    document(run(["--json", "--dry-run", "--var-why=Faster builds"])).result
+      ?.body,
+  ).toBe(
+    template.replace("{{why}}", "Faster builds").replace("{{notes?}}", ""),
+  );
+  const { stderr } = run(["--describe"]);
+  const at = (text: string) => stderr.indexOf(text);
+  expect(at("--var-why (required)")).toBeGreaterThan(-1);
+  expect(at("--var-why (required)")).toBeLessThan(
+    at("What breaks without this change?"),
+  );
+  expect(at("What breaks without this change?")).toBeLessThan(
+    at("--var-notes (optional)"),
+  );
+  expect(stderr).not.toContain("Not adjacent");
+  expect(existsSync(gh_log)).toBe(false);
+});
+
 it.each(["`<!--`", "\\<!--"])(
   "won't create after a literal comment opener hides no fields (%j)",
   (example) => {
