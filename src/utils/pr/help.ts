@@ -72,11 +72,12 @@ export function format_pr_fields(result: PrResult): string {
         : field.required
           ? "required"
           : "optional";
+    const description = field.description ? `\n    ${field.description}` : "";
     const choices =
       field.kind === "multiselect"
         ? `\n    Labels: ${field.choices.map((choice) => JSON.stringify(choice)).join(", ")}`
         : "";
-    return `  ${field.flag ?? field.name} (${help})${value}${choices}`;
+    return `  ${field.flag ?? field.name} (${help})${value}${description}${choices}`;
   });
   return display_text(
     [

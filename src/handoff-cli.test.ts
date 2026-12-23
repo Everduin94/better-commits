@@ -394,4 +394,30 @@ Each card hid its count.
       optional: [],
     });
   });
+
+  it("gives the PR handoff the same field descriptions as --describe", () => {
+    write(
+      ".github/PULL_REQUEST_TEMPLATE/feat.md",
+      "## Why\n<!-- What breaks without this change? -->\n{{why}}\n\n## Notes\n{{notes?}}\n",
+    );
+    git(["commit", "--quiet", "-am", "Describe the why field"]);
+    git(["checkout", "--quiet", "-b", "feat/hints"]);
+    stage();
+    const committed = run("better-commits", [
+      "--type=feat",
+      "--title=add hints",
+    ]);
+    const handoff = committed.document.handoff;
+    const fields = run("better-pull-request", ["--describe"]).document.result
+      ?.fields;
+    assert(handoff && Array.isArray(fields));
+    const why = "What breaks without this change?";
+    expect(handoff.required).toEqual([{ flag: "--var-why", description: why }]);
+    expect(handoff.optional).toEqual([{ flag: "--var-notes" }]);
+    expect(fields).toEqual([
+      expect.objectContaining({ flag: "--var-why", description: why }),
+      expect.objectContaining({ flag: "--var-notes" }),
+    ]);
+    expect(fields[1]).not.toHaveProperty("description");
+  });
 });

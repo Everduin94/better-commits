@@ -587,3 +587,39 @@ it.each(["template", "title", "field"])(
     expect(fake.create_pr).not.toHaveBeenCalled();
   },
 );
+
+it("shows a template comment as the field's hint without filling or relabeling it", async () => {
+  default_template(
+    "## Went well\n<!-- explain what went right -->\n{{went_well}}\n\n## Notes\n{{notes?}}\n\n## Context\n\n<!-- Guidance -->\n",
+  );
+  expect(await run("--json", "--describe")).toMatchObject({
+    stdout: {
+      result: {
+        fields: [
+          { flag: "--var-went-well", description: "explain what went right" },
+          expect.not.objectContaining({ description: expect.anything() }),
+          expect.not.objectContaining({ description: expect.anything() }),
+        ],
+      },
+    },
+  });
+  fake.terminal.can_prompt.mockReturnValue(true);
+  fake.terminal.text
+    .mockReturnValueOnce(Effect.succeed("Ran tests"))
+    .mockReturnValueOnce(Effect.succeed(""));
+  fake.create_pr.mockReturnValue(Effect.succeed(git_output(0, fake_url)));
+  expect(await run("--title=Given")).toEqual({ exit_code: 0 });
+  const calls = fake.terminal.text.mock.calls.map(([props]) => props);
+  expect(calls.map(({ message, hint }) => [message, hint])).toEqual([
+    ["Went well", "explain what went right"],
+    [optional_message("Notes"), undefined],
+    [optional_message("Context"), undefined],
+  ]);
+  expect(calls[0].initialValue).toBeUndefined();
+  expect(calls[0].validate?.("")).toBe("A value is required");
+  expect(fake.create_pr).toHaveBeenCalledExactlyOnceWith(
+    repo.cwd,
+    expect.any(Array),
+    "## Went well\n<!-- explain what went right -->\nRan tests\n\n## Notes\n\n\n## Context\n\n<!-- Guidance -->\n\nCommit body\n",
+  );
+});

@@ -10,6 +10,7 @@ export type HandoffField = {
   repeatable?: boolean;
   requires?: string[];
   max_length?: number;
+  description?: string;
 };
 
 export type Handoff = {
@@ -142,6 +143,7 @@ export function pr_handoff(
       entry.choices = field.choices;
       entry.repeatable = true;
     } else if (field.value?.trim()) entry.value = field.value;
+    if (field.description) entry.description = field.description;
     if (entry.value) handoff.inferred.push(entry);
     else if (field.required) handoff.required.push(entry);
     else handoff.optional.push(entry);

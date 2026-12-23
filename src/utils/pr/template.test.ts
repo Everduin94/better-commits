@@ -408,3 +408,100 @@ it("shows colliding slugs but refuses ambiguous flags and labels", () => {
   ).toContain("distinct exact labels");
   expect(parsed.render()).toBe(source);
 });
+
+it("describes a field alone on its line from the comment right above it, leaving the body as written", () => {
+  const source = [
+    "## What went well",
+    "",
+    "<!-- explain what went right -->",
+    "{{went_well}}",
+    "",
+    "## Risks",
+    "<!--",
+    "  What could break?",
+    "\tWho should look?",
+    "-->",
+    "  {{ risks? }}  ",
+    "<!-- Jira key -->",
+    "{{ticket}}",
+    "",
+  ].join("\r\n");
+  const parsed = parse_template(source, builtins);
+  assert("fields" in parsed);
+  expect(
+    parsed.fields.map(({ flag, description }) => [flag, description]),
+  ).toEqual([
+    ["--var-went-well", "explain what went right"],
+    ["--var-risks", "What could break? Who should look?"],
+    ["--var-ticket", "Jira key"],
+  ]);
+  expect(
+    apply_field_flags(parsed.fields, new Map([["--var-went-well", ["Tests"]]])),
+  ).toBeUndefined();
+  expect(parsed.render()).toBe(
+    source
+      .replace("{{went_well}}", "Tests")
+      .replace("{{ risks? }}", "")
+      .replace("{{ticket}}", ""),
+  );
+});
+
+it.each([
+  ["a blank line", "<!-- hint -->\n\n{{why}}"],
+  ["a heading", "<!-- hint -->\n## Why\n{{why}}"],
+  ["a comment before the token", "<!-- hint --> {{why}}"],
+  ["a comment after the token", "<!-- hint -->\n{{why}} <!-- note -->"],
+  ["text by the token", "<!-- hint -->\nBecause {{why}}"],
+  ["two tokens", "<!-- hint -->\n{{why}} {{other?}}"],
+  ["two comments on a line", "<!-- a --> <!-- b -->\n{{why}}"],
+  ["text by the comment", "<!-- hint --> text\n{{why}}"],
+  ["a comment opened after text", "Text <!--\nhint -->\n{{why}}"],
+  ["a nested opener", "<!-- a\n<!-- b -->\n{{why}}"],
+  ["an escape", "\\<!-- hint -->\n{{why}}"],
+  ["inline code", "`<!-- hint -->`\n{{why}}"],
+  ["a fence", "~~~\n<!-- hint -->\n~~~\n{{why}}"],
+  ["code in a list item's fence", "- ~~~\n  <!-- hint -->\n{{why}}"],
+  ["a block quote", "> <!-- hint -->\n> {{why}}"],
+  ["a commented-out token", "<!-- {{old}} -->\n{{why}}"],
+  ["an empty comment", "<!--   -->\n{{why}}"],
+  [
+    "guidance sections and checklists",
+    "## Context\n\n<!-- Guidance -->\n\n## Verified\n<!-- Pick -->\n- [ ] Unit",
+  ],
+])("does not describe a field with %s", (_case, source) => {
+  const parsed = parse_template(source, builtins);
+  assert("fields" in parsed);
+  expect(parsed.fields).not.toHaveLength(0);
+  for (const field of parsed.fields)
+    expect(field).not.toHaveProperty("description");
+});
+
+it("uses the nearest comment and keeps a repeated field's hint only if its comments match", () => {
+  const parsed = parse_template(
+    "<!-- Older -->\n<!-- Nearest -->\n{{why}}\nSummary: {{why}}\n\n<!-- One -->\n{{risk?}}\n<!-- Two -->\n{{risk?}}\n\n<!-- Same -->\n{{note?}}\n<!-- Same -->\n{{note?}}\n",
+    builtins,
+  );
+  assert("fields" in parsed);
+  expect(
+    parsed.fields.map(({ name, description }) => [name, description]),
+  ).toEqual([
+    ["why", "Nearest"],
+    ["risk", undefined],
+    ["note", "Same"],
+  ]);
+});
+
+it("keeps descriptions to one bounded line of plain text", () => {
+  const words = Array.from({ length: 100 }, (_, i) => `word${i}`);
+  const parsed = parse_template(
+    `<!-- Red \u001b[31m\u0007 text -->\n{{why}}\n<!--\n${words.join("\n")}\n-->\n{{long?}}\n`,
+    builtins,
+  );
+  assert("fields" in parsed);
+  const [control, long] = parsed.fields.map(({ description }) => description);
+  expect(control).toBe("Red \uFFFD[31m\uFFFD text");
+  assert(long);
+  expect(Array.from(long).length).toBeLessThanOrEqual(300);
+  expect(long).toMatch(/^word0 word1 .* word\d+…$/);
+  expect(words).toEqual(expect.arrayContaining(long.slice(0, -1).split(" ")));
+});
