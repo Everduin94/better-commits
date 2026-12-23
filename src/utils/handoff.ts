@@ -1,17 +1,20 @@
 import type { ConfigData } from "../model";
 import { get_commit_title_size } from "./commit-title-size";
+import type { PrField } from "./pr/template";
 
 /** One flag of the next command, spelled as it is passed on the command line. */
 export type HandoffField = {
   flag: string;
-  value?: string;
+  value?: string | string[];
   choices?: string[];
+  repeatable?: boolean;
   requires?: string[];
   max_length?: number;
 };
 
 export type Handoff = {
-  command: "better-commits";
+  command: "better-commits" | "better-pull-request";
+  stdin?: "better-commits";
   error: string | null;
   inferred: HandoffField[];
   required: HandoffField[];
@@ -101,6 +104,47 @@ export function commit_handoff(
     handoff.optional.push(
       required && !met ? { flag, requires: [required] } : { flag },
     );
+  }
+  return handoff;
+}
+
+/**
+ * The better-pull-request flags for the template a commit routes to. The
+ * inferred values assume the same better-commits document on stdin.
+ */
+export function pr_handoff(
+  fields: PrField[],
+  title: string,
+  type: string | null,
+  base: string | null,
+): Handoff {
+  const handoff: Handoff = {
+    command: "better-pull-request",
+    stdin: "better-commits",
+    error: null,
+    inferred: [{ flag: "--title", value: title }],
+    required: [],
+    optional: [],
+  };
+  if (type) handoff.inferred.push({ flag: "--type", value: type });
+  if (base) handoff.inferred.push({ flag: "--base", value: base });
+  for (const field of fields) {
+    // Like the prompts, leave out read-only fields, flags shared by two
+    // fields and checklists with a repeated label.
+    const { flag } = field;
+    if (!flag || fields.some((other) => other !== field && other.flag === flag))
+      continue;
+    const entry: HandoffField = { flag };
+    if (field.kind === "multiselect") {
+      const labels = new Set(field.choices.map((c) => c.toLowerCase()));
+      if (labels.size !== field.choices.length) continue;
+      if (field.value.length) entry.value = field.value;
+      entry.choices = field.choices;
+      entry.repeatable = true;
+    } else if (field.value?.trim()) entry.value = field.value;
+    if (entry.value) handoff.inferred.push(entry);
+    else if (field.required) handoff.required.push(entry);
+    else handoff.optional.push(entry);
   }
   return handoff;
 }

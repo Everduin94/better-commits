@@ -198,7 +198,11 @@ describe.each(["commit", "branch"] as const)("%s JSON startup", (command) => {
       const payload = expectDocument(command, await run(command, args()), {
         ok: false,
       });
-      expect(payload).toMatchObject({ state: null, result: null });
+      expect(payload).toMatchObject({
+        state: null,
+        result: null,
+        handoff: null,
+      });
       expect(payload.error).toMatch(error);
     },
   );
@@ -219,7 +223,7 @@ describe.each(["commit", "branch"] as const)("%s JSON startup", (command) => {
     const payload = expectDocument(command, await run(command, ["--version"]), {
       ok: true,
     });
-    expect(payload).toMatchObject({ state: null, result: null });
+    expect(payload).toMatchObject({ state: null, result: null, handoff: null });
   });
 
   it("keeps --help as plain text", async () => {
@@ -326,6 +330,7 @@ describe.skipIf(process.platform === "win32")("JSON shell hooks", () => {
       planned_message: plannedMessage,
       sha: null,
     });
+    expect(payload.handoff).toBeNull();
     expect(
       payload.result?.stderr.includes(rejection),
       "Git stderr in result",
@@ -376,6 +381,11 @@ describe.skipIf(process.platform === "win32")("JSON shell hooks", () => {
     });
     expect(payload.result?.git_argv.slice(0, 2)).toEqual(["git", "commit"]);
     expect(payload.result?.git_argv).toContain(plannedMessage);
+    // A PR needs a branch; the commit itself still succeeded.
+    expect(payload.handoff).toMatchObject({
+      command: "better-pull-request",
+      error: expect.stringContaining("Detached HEAD"),
+    });
     expect(outcome.stderr).toContain("hook diagnostic");
   });
 
@@ -529,6 +539,7 @@ it("plans a commit in a dry run without updating HEAD or consuming staged change
     git_cwd: repo,
   });
   expect(payload.result?.git_argv).toContain("--dry-run");
+  expect(payload.handoff).toBeNull();
   expect(git(["rev-parse", "HEAD"])).toBe(head);
   expect(git(["diff", "--cached", "--name-only"])).toBe("staged.txt");
 });

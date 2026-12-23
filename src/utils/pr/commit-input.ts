@@ -46,6 +46,14 @@ export function parse_pr_input(
   } catch {
     return { error: INVALID };
   }
+  return parse_pr_document(value, dry_run);
+}
+
+/** Validate a parsed document; the commit handoff checks its own the same way. */
+export function parse_pr_document(
+  value: unknown,
+  dry_run: boolean,
+): { input: CommitInput } | { error: string } {
   const envelope = v.safeParse(Envelope, value);
   if (!envelope.success) return { error: INVALID };
   const doc = envelope.output;
