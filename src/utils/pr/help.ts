@@ -1,7 +1,11 @@
 import { to_definition_lines } from "../help";
+import type { PrResult, PrState } from "./output";
+import { template_reason, type TemplateSelection } from "./selection";
 
 const definitions = {
   "--dry-run": "Show the local plan without calling gh",
+  "--describe": "List templates and fields (also --json)",
+  "--var-NAME VALUE": "Fill a field in the selected template; see --describe",
   "--type TYPE": "Override the inferred type",
   "--template PATH": "Use a discovered repo-relative template path",
   "--title TITLE": "Override the inferred PR title",
@@ -23,6 +27,43 @@ Preview with --json --dry-run. Push the head branch yourself before creating.
 
 ${to_definition_lines(definitions)}
 `;
+
+export function format_pr_inference(
+  state: PrState,
+  selection: TemplateSelection,
+  warnings: string[],
+) {
+  const type = state.type
+    ? `Type ${state.type} (${state.type_source})`
+    : "No type inferred";
+  const parts = [type, template_reason(selection, state.type)];
+  const count = state.compare?.commit_count;
+  if (state.compare && count != null)
+    parts.push(
+      `${count} ${count === 1 ? "commit" : "commits"} since ${state.compare.ref}`,
+    );
+  const summary = parts.join("; ");
+  return display_text(
+    warnings.length ? `${summary}. ${warnings.join(" ")}` : summary,
+  );
+}
+
+export function format_pr_fields(result: PrResult): string {
+  const fields = result.fields.map((field) => {
+    const value =
+      field.value === null ? "" : ` = ${JSON.stringify(field.value)}`;
+    return `  ${field.flag ?? field.name} (${field.flag === null ? "read-only" : field.required ? "required" : "optional"})${value}`;
+  });
+  return display_text(
+    [
+      `Selected: ${result.template ?? "(none)"} (${result.template_source})`,
+      "Templates:",
+      ...(result.templates ?? []).map((path) => `  ${path}`),
+      "Fields:",
+      ...fields,
+    ].join("\n"),
+  );
+}
 
 export function display_text(value: string) {
   return value

@@ -4,7 +4,11 @@ import { pr_error } from "../pull-request-error";
 import { Files } from "../services/files";
 import { GitHub } from "../services/github";
 import { Cancelled, Terminal } from "../services/terminal";
-import { display_text } from "../utils/pr/help";
+import {
+  display_text,
+  format_pr_fields,
+  format_pr_inference,
+} from "../utils/pr/help";
 import type { PrOptions } from "../utils/pr/options";
 import type { PrResult } from "../utils/pr/output";
 import {
@@ -12,7 +16,8 @@ import {
   format_pr_preview,
   format_pr_rerun,
 } from "../utils/pr/request";
-import { select_template, template_reason } from "../utils/pr/selection";
+import { select_template } from "../utils/pr/selection";
+import { apply_field_flags, parse_template } from "../utils/pr/template";
 import { with_result } from "./outcome";
 import { pr_context, remote_branch_warning } from "./pr-context";
 import { discover_pr_templates } from "./pr-templates";
@@ -23,7 +28,7 @@ export const run_pull_request = Effect.fnUntraced(function* (
   options: PrOptions,
   mode: RunMode,
 ) {
-  const { state, title, body, warnings } = yield* pr_context(
+  const { state, title, builtins, warnings } = yield* pr_context(
     repo,
     config,
     options,
@@ -44,7 +49,7 @@ export const run_pull_request = Effect.fnUntraced(function* (
   const files = yield* Files;
   const template =
     selected.path === null
-      ? body
+      ? "{{body?}}"
       : yield* files
           .read_template(repo.cwd, selected.path)
           .pipe(
@@ -55,6 +60,26 @@ export const run_pull_request = Effect.fnUntraced(function* (
               ),
             ),
           );
+  const parsed = parse_template(template, builtins);
+  if ("error" in parsed)
+    return yield* pr_error(
+      "TEMPLATE_INVALID",
+      `${selected.path ?? "Built-in template"}: ${parsed.error}`,
+    );
+  warnings.push(...parsed.warnings);
+  const fields = parsed.fields;
+  const issue = apply_field_flags(fields, options.fields);
+  if (issue) return yield* pr_error("INVALID_ARGUMENT", issue);
+  const missing_fields = fields.filter(
+    (field) => field.required && !field.value?.trim(),
+  );
+  const missing = missing_fields.map(({ name }) => name);
+  const ready = missing.length === 0;
+  state.values = Object.fromEntries(
+    fields.map(({ name, value }) => [name, value]),
+  );
+  const describe = options.flags.has("describe");
+  const body = parsed.render(fields);
   const request = {
     title,
     head: state.head,
@@ -66,41 +91,48 @@ export const run_pull_request = Effect.fnUntraced(function* (
   };
   const argv = build_gh_argv(request);
   const result: PrResult = {
-    kind: mode.dry_run ? "plan" : "create",
+    kind: describe ? "describe" : mode.dry_run ? "plan" : "create",
     template: selected.path,
     template_source: selected.source,
     title,
-    body: template,
-    ready: true,
+    body: describe ? null : body,
+    fields,
+    missing,
+    ready,
     warnings,
-    gh_argv: argv,
-    gh_cwd: repo.cwd,
+    gh_argv: !describe && ready ? argv : null,
+    gh_cwd: describe ? null : repo.cwd,
     created: false,
     url: null,
     number: null,
   };
   const terminal = yield* Terminal;
-  const type = state.type
-    ? `Type ${state.type} (${state.type_source})`
-    : "No type inferred";
-  const compare = state.compare;
-  const count = compare?.commit_count;
-  const range =
-    compare && count != null
-      ? `; ${count} ${count === 1 ? "commit" : "commits"} since ${compare.ref}`
-      : "";
-  yield* terminal.log(
-    "info",
-    display_text(
-      `${type}; ${template_reason(selected, state.type)}${range}${warnings.length ? `; ${warnings.join(" ")}` : ""}`,
-    ),
-  );
+  if (describe) {
+    result.templates = templates.map(({ path }) => path);
+    if (!mode.json) {
+      yield* terminal.note(format_pr_fields(result), "PR template fields");
+      for (const warning of warnings)
+        yield* terminal.log("warn", display_text(warning));
+    }
+    return { state, result };
+  }
+  yield* terminal.log("info", format_pr_inference(state, selected, warnings));
   if (mode.interactive || (mode.dry_run && !mode.json))
     yield* terminal.note(
-      format_pr_preview(request, selected.path, template),
+      format_pr_preview(request, selected.path, body),
       "PR Preview",
     );
-  if (mode.dry_run) return { state, result };
+  const missing_message = `Missing required fields: ${missing_fields.map(({ flag }) => flag).join(", ")}. See --describe.`;
+  if (mode.dry_run) {
+    if (!ready && !mode.json) yield* terminal.log("warn", missing_message);
+    return { state, result };
+  }
+  if (!ready)
+    return {
+      state,
+      result,
+      error: pr_error("MISSING_VARIABLES", missing_message),
+    };
   if (
     mode.interactive &&
     !(yield* terminal.confirm("Create pull request?", false))
@@ -110,10 +142,15 @@ export const run_pull_request = Effect.fnUntraced(function* (
   }
   const outcome = yield* with_result(
     result,
-    create_pr(result, repo.cwd, argv, template),
+    create_pr(result, repo.cwd, argv, body),
   );
   if (mode.interactive && outcome.error) {
-    const rerun = format_pr_rerun(request, state.type, selected.path);
+    const rerun = format_pr_rerun(
+      request,
+      state.type,
+      selected.path,
+      options.fields,
+    );
     yield* terminal.diagnostic(
       `\nTo rerun after checking GitHub:\n${display_text(rerun)}\n`,
     );

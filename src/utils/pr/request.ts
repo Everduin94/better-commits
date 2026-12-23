@@ -41,6 +41,7 @@ export function format_pr_rerun(
   request: PrRequest,
   type: string | null,
   template: string | null,
+  field_flags: ReadonlyMap<string, string>,
 ) {
   const flags = [
     ["--title", request.title],
@@ -50,6 +51,7 @@ export function format_pr_rerun(
   if (request.repo) flags.push(["--repo", request.repo]);
   if (type) flags.push(["--type", type]);
   if (template) flags.push(["--template", template]);
+  flags.push(...field_flags);
   const quoted = flags.map(
     ([flag, value]) => `${flag}='${value.replaceAll("'", "'\\''")}'`,
   );

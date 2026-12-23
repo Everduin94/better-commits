@@ -42,5 +42,9 @@ it("uses a configured ticket position instead of a ticket-like word in the messa
   const message = "fix(ui): support HTTP-2 requests DEMO-8";
   expect(
     resolve_pr_context(config, parse_pr_options([]), { ...local, message }),
-  ).toMatchObject({ state: { ticket: "DEMO-8", scope: "ui" }, title: message });
+  ).toMatchObject({
+    state: { ticket: "DEMO-8", scope: "ui" },
+    title: message,
+    builtins: { description: { value: "support HTTP-2 requests" } },
+  });
 });

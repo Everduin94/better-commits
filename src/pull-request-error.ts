@@ -8,6 +8,7 @@ export class PullRequestError extends Schema.TaggedError<
     "INVALID_ARGUMENT",
     "CONFIG_INVALID",
     "TEMPLATE_INVALID",
+    "MISSING_VARIABLES",
     "GIT_ERROR",
     "INTERNAL_ERROR",
     "PROMPT_ERROR",

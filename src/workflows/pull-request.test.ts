@@ -31,6 +31,14 @@ beforeEach(() => {
   });
 });
 
+function default_template(body: string) {
+  fake.files.list_directory.mockReturnValue(
+    Effect.succeed([{ name: "pull_request_template.md", kind: "file" }]),
+  );
+  fake.files.read_template.mockReturnValue(Effect.succeed(body));
+  fake.files.read_text.mockReturnValue(Effect.succeed('{"version":"1.2.3"}'));
+}
+
 function run(...args: string[]) {
   return fake.run(pull_request_program(invocation, parse_pr_options(args)));
 }
@@ -113,5 +121,87 @@ it("does not call gh, generate config, use the cache or confirm a dry run", asyn
   expect(fake.cache.get).not.toHaveBeenCalled();
   expect(fake.cache.set).not.toHaveBeenCalled();
   expect(fake.cache.clear).not.toHaveBeenCalled();
+  expect(fake.create_pr).not.toHaveBeenCalled();
+});
+
+it("shows an incomplete dry-run plan and blocks create without replayable argv", async () => {
+  default_template(
+    "## What changed?\n{{description}}\n\n## Why?\n{{why}}\n{{extra?}}\n",
+  );
+  const incomplete = {
+    body: "## What changed?\nadd parser\n\n## Why?\n\n\n",
+    missing: ["why"],
+    created: false,
+    ready: false,
+    gh_argv: null,
+  };
+  expect(await run("--json", "--dry-run")).toMatchObject({
+    exit_code: 0,
+    stdout: {
+      ok: true,
+      error_code: null,
+      result: { kind: "plan", ...incomplete },
+    },
+  });
+  expect(await run("--json", "--var-why= ", "--var-extra=")).toMatchObject({
+    exit_code: 1,
+    stdout: {
+      ok: false,
+      error_code: "MISSING_VARIABLES",
+      result: {
+        kind: "create",
+        ...incomplete,
+        body: incomplete.body.replace("## Why?\n", "## Why?\n "),
+      },
+    },
+  });
+  expect(fake.create_pr).not.toHaveBeenCalled();
+});
+
+it("accepts script field flags with provenance and renders only the chosen commit's values", async () => {
+  default_template("{{subject}}\n{{body}}\n{{how_tested}}\n{{base}}");
+  const planned = await run(
+    "--json",
+    "--dry-run",
+    "--title=Different PR title",
+    '--var-how-tested=Ran on "localhost"',
+  );
+  expect(planned).toMatchObject({
+    exit_code: 0,
+    stdout: {
+      state: {
+        values: {
+          subject: "feat(cli): DEMO-42 add parser",
+          body: "Commit body",
+          how_tested: 'Ran on "localhost"',
+          base: null,
+        },
+      },
+      result: {
+        title: "Different PR title",
+        body: 'feat(cli): DEMO-42 add parser\nCommit body\nRan on "localhost"\n',
+        ready: true,
+        missing: [],
+        gh_argv: expect.any(Array),
+        fields: expect.arrayContaining([
+          {
+            name: "how_tested",
+            flag: "--var-how-tested",
+            kind: "text",
+            required: true,
+            value: 'Ran on "localhost"',
+            source: "flag",
+          },
+        ]),
+      },
+    },
+  });
+  expect(await run("--json", "--var-how-test=typo")).toMatchObject({
+    exit_code: 1,
+    stdout: {
+      error_code: "INVALID_ARGUMENT",
+      error: expect.stringContaining("--describe"),
+    },
+  });
   expect(fake.create_pr).not.toHaveBeenCalled();
 });

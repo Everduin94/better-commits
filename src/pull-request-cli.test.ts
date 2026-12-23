@@ -421,6 +421,88 @@ it("uses the configured ticket layout when selecting the representative commit",
   });
 });
 
+it("describes all paths but parses only the selected template", () => {
+  templates();
+  writeFileSync(
+    join(cwd, ".github/PULL_REQUEST_TEMPLATE/feat.md"),
+    "## Context\n{{ticket}} {{why}}\n",
+  );
+  writeFileSync(
+    join(cwd, ".github/PULL_REQUEST_TEMPLATE/docs.md"),
+    "{{why?}} {{why}}",
+  );
+  const outcome = run(["--describe", "--json", "--type=feat"]);
+  expect(document(outcome)).toMatchObject({
+    result: {
+      kind: "describe",
+      template: ".github/PULL_REQUEST_TEMPLATE/feat.md",
+      template_source: "type",
+      templates: [
+        ".github/pull_request_template.md",
+        ".github/PULL_REQUEST_TEMPLATE/docs.md",
+        ".github/PULL_REQUEST_TEMPLATE/feat.md",
+        ".github/PULL_REQUEST_TEMPLATE/fix.md",
+      ],
+      fields: [
+        {
+          name: "ticket",
+          flag: "--var-ticket",
+          kind: "text",
+          required: false,
+          value: null,
+          source: null,
+        },
+        {
+          name: "why",
+          flag: "--var-why",
+          kind: "text",
+          required: true,
+          value: null,
+          source: null,
+        },
+      ],
+      ready: false,
+      body: null,
+      gh_argv: null,
+      gh_cwd: null,
+    },
+  });
+  expect(
+    document(run(["--describe", "--json", "--type=docs"]), false),
+  ).toMatchObject({
+    error_code: "TEMPLATE_INVALID",
+    error: expect.stringContaining("docs.md"),
+  });
+  expect(run(["--describe", "--type=feat"])).toMatchObject({
+    status: 0,
+    stdout: "",
+    stderr: expect.stringContaining("--var-why (required)"),
+  });
+  expect(existsSync(gh_log)).toBe(false);
+});
+
+it.each(["`<!--`", "\\<!--"])(
+  "won't create after a literal comment opener hides no fields (%j)",
+  (example) => {
+    writeFileSync(
+      join(cwd, "pull_request_template.md"),
+      `${example}\n\n{{root_cause}}\n{{TICKET}}\n`,
+    );
+    const outcome = run(["--json"]);
+    expect(document(outcome, false)).toMatchObject({
+      error_code: "MISSING_VARIABLES",
+      error: expect.stringContaining("--var-root-cause"),
+      result: {
+        missing: ["root_cause"],
+        gh_argv: null,
+        warnings: [expect.stringContaining("{{TICKET}} isn't a field")],
+      },
+    });
+    expect(outcome.stderr).toContain("lowercase snake_case");
+    expect(existsSync(gh_log)).toBe(false);
+  },
+);
+
 it("prints static help outside a repository without reading config", () => {
   writeFileSync(join(home, ".better-commits.json"), "invalid JSON");
   const outcome = run(["--json", "--help"], home);
