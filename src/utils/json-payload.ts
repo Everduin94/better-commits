@@ -44,6 +44,7 @@ export type CommitPayload = {
   error: string | null;
   state: CommitStateOutput | null;
   result: CommitResult | null;
+  handoff: Handoff | null;
 };
 
 export type BranchPayload = {
@@ -96,6 +97,7 @@ type CommitPayloadInput = {
   state?: CommitStateOutput | null;
   result?: Partial<CommitResult> | null;
   error?: string | null;
+  handoff?: Handoff | null;
 };
 
 export function build_commit_payload({
@@ -104,6 +106,7 @@ export function build_commit_payload({
   state = null,
   result = null,
   error = null,
+  handoff = null,
 }: CommitPayloadInput): CommitPayload {
   return {
     schema_version: JSON_SCHEMA_VERSION,
@@ -115,6 +118,7 @@ export function build_commit_payload({
     error,
     state,
     result: result === null ? null : { ...EMPTY_COMMIT_RESULT, ...result },
+    handoff,
   };
 }
 

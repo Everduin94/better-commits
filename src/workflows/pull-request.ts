@@ -6,7 +6,6 @@ import {
   select_pr_template,
 } from "../prompts/pr-fields";
 import { pr_error } from "../pull-request-error";
-import { Files } from "../services/files";
 import { GitHub } from "../services/github";
 import { Cancelled, Terminal } from "../services/terminal";
 import type { CommitInput } from "../utils/pr/commit-input";
@@ -22,16 +21,14 @@ import {
   format_pr_preview,
   format_pr_rerun,
 } from "../utils/pr/request";
-import { select_template } from "../utils/pr/selection";
 import {
   apply_field_flags,
   field_values,
-  parse_template,
   rerun_field_flags,
 } from "../utils/pr/template";
 import { with_result } from "./outcome";
 import { pr_context, remote_branch_warning } from "./pr-context";
-import { discover_pr_templates } from "./pr-templates";
+import { match_pr_template, read_pr_template } from "./pr-templates";
 
 export const run_pull_request = Effect.fnUntraced(function* (
   repo: RepoContext,
@@ -52,18 +49,14 @@ export const run_pull_request = Effect.fnUntraced(function* (
     const warning = yield* remote_branch_warning(repo, state.head);
     if (warning) warnings.push(warning);
   }
-  const templates = yield* discover_pr_templates(repo.cwd);
-  const preferred = select_template(
-    templates,
+  const { paths, selected: preferred } = yield* match_pr_template(
+    repo.cwd,
     state.type,
-    config.pull_request.templates,
+    config,
     options.values.get("template"),
   );
-  if ("error" in preferred)
-    return yield* pr_error("TEMPLATE_INVALID", preferred.error);
   const terminal = yield* Terminal;
   const describe = options.flags.has("describe");
-  const paths = templates.map(({ path }) => path);
   const can_pick =
     mode.interactive &&
     (preferred.source === "default" || preferred.source === "none") &&
@@ -77,26 +70,7 @@ export const run_pull_request = Effect.fnUntraced(function* (
   const selected = can_pick
     ? yield* select_pr_template(paths, preferred)
     : preferred;
-  const files = yield* Files;
-  const template =
-    selected.path === null
-      ? "{{body?}}"
-      : yield* files
-          .read_template(repo.cwd, selected.path)
-          .pipe(
-            Effect.mapError((error) =>
-              pr_error(
-                "TEMPLATE_INVALID",
-                `Could not read ${error.path}: ${error.message}`,
-              ),
-            ),
-          );
-  const parsed = parse_template(template, builtins);
-  if ("error" in parsed)
-    return yield* pr_error(
-      "TEMPLATE_INVALID",
-      `${selected.path ?? "Built-in template"}: ${parsed.error}`,
-    );
+  const parsed = yield* read_pr_template(repo.cwd, selected, builtins);
   warnings.push(...parsed.warnings);
   if (can_pick) {
     for (const warning of parsed.warnings)
