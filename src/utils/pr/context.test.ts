@@ -7,6 +7,7 @@ import { parse_pr_options } from "./options";
 const config = parse(Config, {});
 const local: LocalPrContext = {
   branch: "feat/DEMO-13-ui-task",
+  head: "feat/DEMO-13-ui-task",
   base: null,
   head_sha: "a".repeat(40),
   compare: null,

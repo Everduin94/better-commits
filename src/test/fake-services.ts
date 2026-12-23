@@ -4,6 +4,7 @@ import { vi } from "vitest";
 import type { RepoContext, RunMode } from "../model";
 import { Commands, type CommandOutput } from "../services/commands";
 import { FileError, Files } from "../services/files";
+import { GitHub } from "../services/github";
 import { PromptCache } from "../services/prompt-cache";
 import {
   Terminal,
@@ -70,6 +71,10 @@ export function fake_services() {
   );
   const set = vi.fn<PromptCache["Service"]["set"]>(() => Effect.void);
   const clear = vi.fn(() => undefined);
+  const create_pr = vi.fn<GitHub["Service"]["create"]>(() =>
+    Effect.die("Unexpected gh call"),
+  );
+  const can_prompt = vi.fn(() => false);
   const terminal = {
     banner: vi.fn<Terminal["Service"]["banner"]>(() => Effect.void),
     log: vi.fn<Terminal["Service"]["log"]>(() => Effect.void),
@@ -98,9 +103,11 @@ export function fake_services() {
   const layer = Layer.mergeAll(
     Layer.succeed(Commands, { git, hook }),
     Layer.succeed(Files, files),
+    Layer.succeed(GitHub, { create: create_pr }),
     Layer.succeed(PromptCache, { get, set, clear: Effect.sync(clear) }),
     Layer.succeed(Terminal, {
       ...terminal,
+      can_prompt: Effect.sync(can_prompt),
       select<Value extends string>(
         options: SelectOptions<Value>,
         autocomplete?: boolean,
@@ -136,10 +143,23 @@ export function fake_services() {
   );
 
   function run<A, E>(
-    program: Effect.Effect<A, E, Commands | Files | Terminal | PromptCache>,
+    program: Effect.Effect<
+      A,
+      E,
+      Commands | Files | Terminal | PromptCache | GitHub
+    >,
   ) {
     return Effect.runPromise(program.pipe(Effect.provide(layer)));
   }
 
-  return { git, hook, files, cache: { get, set, clear }, terminal, layer, run };
+  return {
+    git,
+    hook,
+    files,
+    cache: { get, set, clear },
+    terminal: { ...terminal, can_prompt },
+    create_pr,
+    layer,
+    run,
+  };
 }

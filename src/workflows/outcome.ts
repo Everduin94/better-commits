@@ -11,14 +11,14 @@ export type CommandOutcome<State, Result> = ActionOutcome<Result> & {
 };
 
 /** After planning, an expected failure must not erase the plan or a completed mutation. */
-export function with_result<Result, R>(
-  result: Partial<Result>,
-  action: Effect.Effect<void, ActionError, R>,
-): Effect.Effect<ActionOutcome<Result>, never, R> {
+export function with_result<Result, E, R>(
+  result: Result,
+  action: Effect.Effect<void, E, R>,
+): Effect.Effect<{ result: Result; error?: E }, never, R> {
   return action.pipe(
     Effect.match({
-      onSuccess: (): ActionOutcome<Result> => ({ result }),
-      onFailure: (error): ActionOutcome<Result> => ({ result, error }),
+      onSuccess: () => ({ result }),
+      onFailure: (error) => ({ result, error }),
     }),
   );
 }

@@ -1,13 +1,16 @@
 import { to_definition_lines } from "../help";
 
 const definitions = {
-  "--dry-run": "Show the local plan (required for now)",
+  "--dry-run": "Show the local plan without calling gh",
   "--type TYPE": "Override the inferred type",
   "--template PATH": "Use a discovered repo-relative template path",
   "--title TITLE": "Override the inferred PR title",
-  "--base BRANCH": "Compare commits with this branch",
+  "--base BRANCH": "Set the target branch and compare against it",
+  "--head [OWNER:]BRANCH": "Set the head branch (default: current branch)",
+  "--repo [HOST/]OWNER/REPO": "Set the GitHub repository",
+  "--draft / --no-draft": "Override the configured draft setting",
   "--json": "Output one JSON document; implies --no-interactive",
-  "--no-interactive": "Do not prompt",
+  "--no-interactive": "Create without prompting",
   "--interactive": "Use prompts on a terminal (default)",
   "-h, --help": "Show this help",
   "-v, --version": "Show the version",
@@ -15,7 +18,16 @@ const definitions = {
 
 export const PR_HELP = `better-pull-request [options]
 
-Pick a GitHub pull request template from your commit type.
+Create a GitHub pull request using the template for your commit type.
+Preview with --json --dry-run. Push the head branch yourself before creating.
 
 ${to_definition_lines(definitions)}
 `;
+
+export function display_text(value: string) {
+  return value
+    .replaceAll("\r\n", "\n")
+    .replace(/\p{Cc}/gu, (char) =>
+      char === "\n" || char === "\t" ? char : "�",
+    );
+}

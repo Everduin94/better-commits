@@ -7,11 +7,12 @@ import { log_error } from "../log";
 import type { Invocation } from "../model";
 import { Commands } from "../services/commands";
 import { Files } from "../services/files";
+import { GitHub } from "../services/github";
 import { file_prompt_cache, PromptCache } from "../services/prompt-cache";
 import { Terminal } from "../services/terminal";
 import { flush_output, type CliOutput } from "./output";
 
-type Services = Commands | Files | Terminal | PromptCache;
+type Services = Commands | Files | Terminal | PromptCache | GitHub;
 
 /** The only production Effect runner and owner of stdout/process exit status. */
 export async function run_cli<E>(
@@ -37,6 +38,7 @@ export async function run_cli<E>(
     Commands.layer,
     Files.layer,
     Terminal.layer,
+    GitHub.layer,
     file_prompt_cache(() =>
       resolve(cache_root, "configstore", "better-commits.json"),
     ),

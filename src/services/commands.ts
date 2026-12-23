@@ -134,20 +134,21 @@ function hook_reference(shell: string, cmd: boolean): (name: string) => string {
 
 type ProcessOptions = {
   cwd: string;
-  stdio: ["inherit" | "ignore", 2, 2] | ["ignore", "pipe", "pipe"];
+  stdio: ["inherit" | "ignore", 2, 2] | ["ignore" | "pipe", "pipe", "pipe"];
   shell?: string | boolean;
   env?: NodeJS.ProcessEnv;
   windowsVerbatimArguments?: boolean;
 };
 
-function run_process(
+export function run_process(
   executable: string,
   args: readonly string[],
   options: ProcessOptions,
+  stdin_text?: string,
 ): Effect.Effect<CommandOutput, CommandError> {
   return Effect.acquireUseRelease(
     Effect.try({
-      try: () => start_process(executable, args, options),
+      try: () => start_process(executable, args, options, stdin_text),
       catch: command_error,
     }),
     ({ output }) =>
@@ -167,6 +168,7 @@ function start_process(
   executable: string,
   args: readonly string[],
   options: ProcessOptions,
+  stdin_text: string | undefined,
 ) {
   // Editors and foreground hooks must stay in the terminal's process group.
   // Other POSIX children get their own session, so signalling their group
@@ -198,8 +200,13 @@ function start_process(
       });
     },
   );
+  // A child can fail before reading stdin. Its process result still matters.
+  child.stdin?.on("error", ignore_stdin_error);
+  child.stdin?.end(stdin_text);
   return { child, output, group: detached ? child.pid : undefined };
 }
+
+function ignore_stdin_error(): void {}
 
 async function stop_process(child: ChildProcess, group: number | undefined) {
   const reaped = () =>
@@ -223,6 +230,7 @@ async function stop_process(child: ChildProcess, group: number | undefined) {
     // other processes can still hold the capture pipe ends open.
     await wait_until(reaped, REAP_GRACE_MS);
   } finally {
+    child.stdin?.destroy();
     child.stdout?.destroy();
     child.stderr?.destroy();
     if (!reaped()) child.unref();

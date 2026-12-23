@@ -11,6 +11,7 @@ import { branch_type_options } from "./selection";
 
 export type LocalPrContext = {
   branch: string;
+  head: string;
   head_sha: PrState["head_sha"];
   base: PrState["base"];
   compare: PrState["compare"];
@@ -59,7 +60,7 @@ export function resolve_pr_context(
     type_source,
     scope: scope || null,
     ticket: ticket || null,
-    head: branch,
+    head: local.head,
     head_sha: local.head_sha,
     base: local.base,
     compare: local.compare,

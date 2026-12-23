@@ -53,7 +53,8 @@ export class Terminal extends Context.Service<
     log(level: keyof typeof logs, message: string): Effect.Effect<void>;
     note(message: string, title: string): Effect.Effect<void>;
     diagnostic(text: string): Effect.Effect<void>;
-    confirm(message: string): PromptEffect<boolean>;
+    readonly can_prompt: Effect.Effect<boolean>;
+    confirm(message: string, initial_value?: boolean): PromptEffect<boolean>;
     text(options: TextOptions): PromptEffect<string>;
     select<Value extends string>(
       options: SelectOptions<Value>,
@@ -78,8 +79,13 @@ export class Terminal extends Context.Service<
       Effect.sync(() => {
         USER_OUTPUT.write(text);
       }),
-    confirm: (message) =>
-      ask((signal) => p.confirm({ message, signal, output: USER_OUTPUT })),
+    can_prompt: Effect.sync(() =>
+      Boolean(process.stdin.isTTY && USER_OUTPUT.isTTY),
+    ),
+    confirm: (message, initialValue) =>
+      ask((signal) =>
+        p.confirm({ message, initialValue, signal, output: USER_OUTPUT }),
+      ),
     text: (options) =>
       ask((signal) => p.text({ ...options, signal, output: USER_OUTPUT })),
     select: (options, autocomplete = false) =>
