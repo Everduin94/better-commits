@@ -205,3 +205,83 @@ it("accepts script field flags with provenance and renders only the chosen commi
   });
   expect(fake.create_pr).not.toHaveBeenCalled();
 });
+
+it("keeps a fixed footer field list and never reads stdin in help, version or describe", async () => {
+  default_template(
+    "{{closes}} {{breaking_title}} {{breaking_body}} {{deprecates_title}} {{deprecates_body}} {{custom_footer}}",
+  );
+  fake.read_stdin.mockReturnValue(Effect.die("Unexpected stdin read"));
+  expect(await run("--help")).toMatchObject({ exit_code: 0 });
+  expect(await run("--json", "--version")).toMatchObject({ exit_code: 0 });
+  const described = await run("--json", "--describe");
+  expect(described).toMatchObject({
+    exit_code: 0,
+    stdout: {
+      state: {
+        input: null,
+        values: {
+          closes: null,
+          breaking_title: null,
+          breaking_body: null,
+          deprecates_title: null,
+          deprecates_body: null,
+          custom_footer: null,
+        },
+      },
+      result: { kind: "describe", missing: [], ready: true },
+    },
+  });
+  expect(fake.read_stdin).not.toHaveBeenCalled();
+  expect(fake.create_pr).not.toHaveBeenCalled();
+});
+
+it("uses the declared type only when the piped commit is no longer conventional", async () => {
+  default_template(
+    "{{type}} {{subject}} {{description}} {{body}} {{custom_footer}}",
+  );
+  fake.read_stdin.mockReturnValue(
+    Effect.succeed(
+      JSON.stringify({
+        schema_version: 1,
+        version: "1.2.3",
+        tool: "better-commits",
+        command: "commit",
+        dry_run: true,
+        ok: true,
+        error: null,
+        state: {
+          type: "fix",
+          simulated_unknown: "not a built-in",
+          custom_footer: "Note: example",
+        },
+        result: {
+          branch: "feat/topic",
+          sha: null,
+          committed: false,
+          message: null,
+          planned_message: "Rewrite description\n\nPlanned body",
+        },
+      }),
+    ),
+  );
+  expect(await run("--json", "--dry-run")).toMatchObject({
+    exit_code: 0,
+    stdout: {
+      state: { type: "fix", type_source: "stdin", input: "better-commits" },
+      result: {
+        title: "Rewrite description",
+        body: "fix Rewrite description Rewrite description Planned body Note: example",
+      },
+    },
+  });
+  expect(await run("--json")).toMatchObject({
+    exit_code: 1,
+    stdout: {
+      error_code: "INPUT_INVALID",
+      error: expect.stringContaining(
+        "Cannot create from a dry-run commit document",
+      ),
+    },
+  });
+  expect(fake.create_pr).not.toHaveBeenCalled();
+});

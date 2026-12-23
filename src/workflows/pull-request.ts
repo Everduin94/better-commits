@@ -4,6 +4,7 @@ import { pr_error } from "../pull-request-error";
 import { Files } from "../services/files";
 import { GitHub } from "../services/github";
 import { Cancelled, Terminal } from "../services/terminal";
+import type { CommitInput } from "../utils/pr/commit-input";
 import {
   display_text,
   format_pr_fields,
@@ -27,12 +28,16 @@ export const run_pull_request = Effect.fnUntraced(function* (
   config: ConfigData,
   options: PrOptions,
   mode: RunMode,
+  input: CommitInput | undefined,
+  initial_warnings: string[],
 ) {
   const { state, title, builtins, warnings } = yield* pr_context(
     repo,
     config,
     options,
+    input,
   );
+  warnings.unshift(...initial_warnings);
   if (mode.interactive) {
     const warning = yield* remote_branch_warning(repo, state.head);
     if (warning) warnings.push(warning);

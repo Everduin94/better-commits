@@ -12,11 +12,17 @@ const BUILTIN_FLAGS = {
   description: "--var-description",
   subject: "--var-subject",
   body: "--var-body",
+  closes: "--var-closes",
+  breaking_title: "--var-breaking-title",
+  breaking_body: "--var-breaking-body",
+  deprecates_title: "--var-deprecates-title",
+  deprecates_body: "--var-deprecates-body",
+  custom_footer: "--var-custom-footer",
 };
 
 type Builtin = keyof typeof BUILTIN_FLAGS;
 type FieldSource =
-  "flag" | "git" | "branch_commits" | "head_commit" | "branch_name";
+  "flag" | "git" | "stdin" | "branch_commits" | "head_commit" | "branch_name";
 type Answer = { value: string | null; source: FieldSource | null };
 export type Builtins = Record<Builtin, Answer>;
 export type PrField = Answer & {

@@ -10,6 +10,7 @@ const BOOLEAN_FLAGS = [
   "draft",
   "no-draft",
   "describe",
+  "no-stdin",
 ] as const;
 const VALUE_FLAGS = [
   "type",

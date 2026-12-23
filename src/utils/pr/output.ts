@@ -7,13 +7,15 @@ type Comparison = { ref: string; sha: string; commit_count: number | null };
 
 export type PrState = {
   type: string | null;
-  type_source: "flag" | "branch_commits" | "head_commit" | "branch_name" | null;
+  type_source:
+    "flag" | "stdin" | "branch_commits" | "head_commit" | "branch_name" | null;
   scope: string | null;
   ticket: string | null;
   head: string;
   head_sha: string | null;
   base: string | null;
   compare: Comparison | null;
+  input: "better-commits" | null;
   values: Record<string, PrField["value"]>;
 };
 

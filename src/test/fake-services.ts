@@ -5,6 +5,7 @@ import type { RepoContext, RunMode } from "../model";
 import { Commands, type CommandOutput } from "../services/commands";
 import { FileError, Files } from "../services/files";
 import { GitHub } from "../services/github";
+import { PrInput } from "../services/pr-input";
 import { PromptCache } from "../services/prompt-cache";
 import {
   Terminal,
@@ -75,6 +76,9 @@ export function fake_services() {
     Effect.die("Unexpected gh call"),
   );
   const can_prompt = vi.fn(() => false);
+  const read_stdin = vi.fn<() => PrInput["Service"]["read"]>(() =>
+    Effect.succeed(null),
+  );
   const terminal = {
     banner: vi.fn<Terminal["Service"]["banner"]>(() => Effect.void),
     log: vi.fn<Terminal["Service"]["log"]>(() => Effect.void),
@@ -104,6 +108,7 @@ export function fake_services() {
     Layer.succeed(Commands, { git, hook }),
     Layer.succeed(Files, files),
     Layer.succeed(GitHub, { create: create_pr }),
+    Layer.succeed(PrInput, { read: Effect.suspend(read_stdin) }),
     Layer.succeed(PromptCache, { get, set, clear: Effect.sync(clear) }),
     Layer.succeed(Terminal, {
       ...terminal,
@@ -146,7 +151,7 @@ export function fake_services() {
     program: Effect.Effect<
       A,
       E,
-      Commands | Files | Terminal | PromptCache | GitHub
+      Commands | Files | Terminal | PromptCache | GitHub | PrInput
     >,
   ) {
     return Effect.runPromise(program.pipe(Effect.provide(layer)));
@@ -159,6 +164,7 @@ export function fake_services() {
     cache: { get, set, clear },
     terminal: { ...terminal, can_prompt },
     create_pr,
+    read_stdin,
     layer,
     run,
   };

@@ -430,7 +430,7 @@ Open a GitHub PR with the template for your commit type.
 
 ```sh
 better-commits && better-pull-request
-better-pull-request --json --dry-run
+better-commits --json --type feat --scope app --title "add filters" | better-pull-request --json --dry-run
 ```
 
 ```text
@@ -459,6 +459,9 @@ For example, `feat.md`:
 
 - `{{why}}` is required; `{{how_tested?}}` is optional. Use `--describe --json` to find the fields, then pass values like `--var-how-tested "Ran the unit tests"`. A dry run shows missing fields; create stops until they're filled.
 - Built-ins are optional: `scope`, `ticket`, `description`, `subject` and `body` are editable with `--var-*`. `type`, `branch`, `head` and `base` come from the plan. In a commit description, mark a numeric ticket with `#` or your configured brackets so it isn't mistaken for prose. GitHub's editor shows the braces as text. Use `\{{name}}` for literal braces in CLI output. Use lowercase `snake_case`; other spellings are left as written with a warning.
+
+- Use `better-commits && better-pull-request` for prompts. The JSON pipe is for scripts and agents; the producer can commit even when the PR is a dry run. Input must match the head branch and SHA. A failed, stale or empty pipe can't create a PR; use `--no-stdin` for an ad hoc script. On POSIX, `/dev/null` (including a closed stdin that Node reopens as `/dev/null`) counts as ad hoc; other redirected character devices don't.
+- Piped input uses the saved commit subject, including hook edits. A dry-run commit can only feed a PR dry run. It can also fill `closes`, `breaking_title`, `breaking_body`, `deprecates_title`, `deprecates_body` and `custom_footer`.
 
 ## 💡 Tips & Tricks
 
