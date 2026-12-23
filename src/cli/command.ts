@@ -16,6 +16,7 @@ import {
   type Cancelled,
   type PromptError,
 } from "../services/terminal";
+import type { Handoff } from "../utils/handoff";
 import type { JsonPayload } from "../utils/json-payload";
 import type { CommandOutcome } from "../workflows/outcome";
 import { load_setup } from "../workflows/setup";
@@ -28,9 +29,10 @@ type PayloadInput<State, Output> = {
   state?: State;
   result?: Partial<Output>;
   error?: string;
+  handoff?: Handoff;
 };
 
-type Command<State, Output> = {
+type Command<State, Output, Payload extends JsonPayload> = {
   name: string;
   help(
     config: ConfigData,
@@ -38,7 +40,7 @@ type Command<State, Output> = {
     version: string,
     branch: string,
   ): string;
-  payload(input: PayloadInput<State, Output>): JsonPayload;
+  payload(input: PayloadInput<State, Output>): Payload;
   run(
     config: ConfigData,
     state: Partial<State>,
@@ -49,13 +51,23 @@ type Command<State, Output> = {
     ActionError | Cancelled | PromptError,
     Commands | Files | Terminal | PromptCache
   >;
+  /** The next command's flags after a successful JSON run. Never fails. */
+  handoff?(
+    payload: Payload,
+    repo: RepoContext,
+    home: string,
+  ): Effect.Effect<Handoff, never, Commands | Files | Terminal>;
 };
 
-export const command_program = Effect.fnUntraced(function* <State, Output>(
+export const command_program = Effect.fnUntraced(function* <
+  State,
+  Output,
+  Payload extends JsonPayload,
+>(
   invocation: Invocation,
   flags: CommandFlags,
   input: Partial<State>,
-  command: Command<State, Output>,
+  command: Command<State, Output, Payload>,
 ): Effect.fn.Return<
   CliOutput,
   never,
@@ -114,10 +126,15 @@ export const command_program = Effect.fnUntraced(function* <State, Output>(
       repo,
       mode,
     );
-    if (json)
-      return json_output(
-        command.payload({ ...metadata, state, result, error: error?.message }),
-      );
+    if (json) {
+      const outcome = { ...metadata, state, result, error: error?.message };
+      const payload = command.payload(outcome);
+      // A dry run plans an object that doesn't exist yet: no handoff.
+      if (!command.handoff || !payload.ok || payload.dry_run)
+        return json_output(payload);
+      const handoff = yield* command.handoff(payload, repo, invocation.home);
+      return json_output(command.payload({ ...outcome, handoff }));
+    }
     if (!error) return { exit_code: 0 };
     return yield* report_failure(error.message, error.human_exit_code);
   }).pipe(

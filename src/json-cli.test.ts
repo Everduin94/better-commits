@@ -23,6 +23,7 @@ import {
   it,
   vi,
 } from "vitest";
+import type { Handoff } from "./utils/handoff";
 
 const entries = { commit: "index.ts", branch: "branch.ts" } as const;
 const tools = { commit: "better-commits", branch: "better-branch" } as const;
@@ -166,6 +167,7 @@ function expectDocument(
   const payload = JSON.parse(outcome.stdout) as {
     error: string | null;
     result: { git_argv: string[]; git_cwd: string; stderr: string } | null;
+    handoff?: Handoff | null;
   };
   expect(payload).toMatchObject({
     schema_version: 1,
@@ -274,6 +276,7 @@ describe.skipIf(process.platform === "win32")("JSON shell hooks", () => {
         "git",
         isWorktree ? "worktree" : "checkout",
       ]);
+      expect(payload.handoff).toBeNull();
       expect(outcome.stderr).toContain(hookMessage);
       expect(payload.result?.stderr).not.toContain(hookMessage);
       expect(existsSync(join(checkoutPath, "post-hook-ran"))).toBe(true);
@@ -891,7 +894,180 @@ it("plans a new branch and worktree in a dry run without creating either", async
     worktree_created: false,
     worktree_path: worktree,
   });
+  expect(payload.handoff).toBeNull();
   expect(git(["branch", "--list", branchName])).toBe("");
   expect(git(["branch", "--show-current"])).toBe("main");
   expect(existsSync(worktree)).toBe(false);
+});
+
+describe("better-branch handoff", () => {
+  const scopes = {
+    initial_value: "avf",
+    options: [{ value: "avf" }, { value: "iq" }, { value: "" }],
+  };
+  const branchFlags = [
+    "--user=everduin",
+    "--type=feat",
+    "--ticket=CXP-123",
+    "--scope=avf",
+    "--description=count cases",
+  ];
+  const created = "everduin/feat/CXP-123-avf-count-cases";
+
+  // Fill only what the handoff requires; never read the config.
+  function commitFlags(handoff: Handoff, values: Record<string, string>) {
+    return handoff.required.flatMap(({ flag }) => [flag, values[flag]]);
+  }
+
+  it("tells a fresh agent which better-commits flags the new branch needs", async () => {
+    config({ commit_scope: scopes, commit_footer: { options: ["closes"] } });
+    git(["add", configFile]);
+    git(["commit", "--quiet", "-m", "Add config"]);
+    const branched = expectDocument(
+      "branch",
+      await run("branch", branchFlags),
+      { ok: true },
+    );
+    expect(branched.result).toMatchObject({ branch: created });
+    const handoff = branched.handoff;
+    assert(handoff);
+    expect(handoff).toEqual({
+      command: "better-commits",
+      error: null,
+      inferred: [
+        { flag: "--type", value: "feat", choices: expect.any(Array) },
+        { flag: "--scope", value: "avf", choices: ["avf", "iq"] },
+        { flag: "--ticket", value: "CXP-123" },
+      ],
+      required: [{ flag: "--title", max_length: 54 }],
+      optional: [{ flag: "--body" }, { flag: "--closes" }],
+    });
+
+    stageFile();
+    const title = "count each job's test cases";
+    const committed = expectDocument(
+      "commit",
+      await run("commit", commitFlags(handoff, { "--title": title })),
+      { ok: true },
+    );
+    expect(committed.result).toMatchObject({
+      message: `feat(avf): CXP-123 ${title}`,
+      branch: created,
+    });
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "reads a new worktree's committed config, not the caller's edits",
+    async () => {
+      config({ commit_scope: scopes });
+      git(["add", configFile]);
+      git(["commit", "--quiet", "-m", "Add config"]);
+      // An uncommitted rule applies here, but not in a new worktree.
+      config({ commit_scope: scopes, commit_body: { required: true } });
+      const tree = join(root, "repo-CXP-123-count-cases");
+      const added = expectDocument(
+        "branch",
+        await run("branch", [...branchFlags, "--checkout=worktree"]),
+        { ok: true },
+      );
+      expect(added.result).toMatchObject({ worktree_path: tree });
+      assert(added.handoff);
+      expect(added.handoff.required).toEqual([
+        { flag: "--title", max_length: 54 },
+      ]);
+
+      writeFileSync(join(tree, "change.txt"), "change\n");
+      git(["add", "change.txt"], tree);
+      const flags = commitFlags(added.handoff, { "--title": "in a worktree" });
+      expect(
+        expectDocument("commit", await run("commit", flags, tree), {
+          ok: true,
+        }).result,
+      ).toMatchObject({ message: "feat(avf): CXP-123 in a worktree" });
+
+      const switched = expectDocument(
+        "branch",
+        await run("branch", [
+          "--type=fix",
+          "--scope=iq",
+          "--description=in place",
+        ]),
+        { ok: true },
+      );
+      assert(switched.handoff);
+      expect(switched.handoff.required).toEqual([
+        { flag: "--title", max_length: 63 },
+        { flag: "--body" },
+      ]);
+      stageFile();
+      const values = { "--title": "in place", "--body": "Required here." };
+      expect(
+        expectDocument(
+          "commit",
+          await run("commit", commitFlags(switched.handoff, values)),
+          { ok: true },
+        ).result,
+      ).toMatchObject({ message: "fix(iq): in place\n\nRequired here." });
+    },
+  );
+
+  it("reads the checkout that --git-dir and --work-tree target, not the caller's", async () => {
+    config({ commit_scope: scopes });
+    git(["add", configFile]);
+    git(["commit", "--quiet", "-m", "Add config"]);
+    const caller = join(root, "caller");
+    mkdirSync(caller);
+    initRepo(caller, "Caller commit");
+    config({ commit_body: { required: true } }, caller);
+    const options = ["--git-dir=../repo/.git", "--work-tree=../repo"];
+    const branched = expectDocument(
+      "branch",
+      await run("branch", [...branchFlags, ...options], caller),
+      { ok: true },
+    );
+    assert(branched.handoff);
+    expect(branched.handoff.required).toEqual([
+      { flag: "--title", max_length: 54 },
+    ]);
+
+    stageFile();
+    const flags = commitFlags(branched.handoff, { "--title": "shared" });
+    const committed = expectDocument(
+      "commit",
+      await run("commit", [...flags, ...options], caller),
+      { ok: true },
+    );
+    expect(committed.result).toMatchObject({
+      message: "feat(avf): CXP-123 shared",
+      branch: created,
+    });
+    expect(git(["log", "-1", "--format=%s"], caller)).toBe("Caller commit");
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "keeps a created worktree and exit 0 when its handoff can't be read",
+    async () => {
+      writeFileSync(join(repo, configFile), "{");
+      git(["add", configFile]);
+      git(["commit", "--quiet", "-m", "Broken config"]);
+      config({ commit_scope: scopes });
+      const outcome = await run("branch", [
+        ...branchFlags,
+        "--checkout=worktree",
+      ]);
+      const payload = expectDocument("branch", outcome, { ok: true });
+      expect(payload.result).toMatchObject({
+        branch: created,
+        created: true,
+        worktree_created: true,
+      });
+      expect(payload.handoff).toEqual({
+        command: "better-commits",
+        error: expect.stringMatching(/Invalid JSON\/JSONC config file/),
+        inferred: [],
+        required: [],
+        optional: [],
+      });
+    },
+  );
 });

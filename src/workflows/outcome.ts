@@ -1,5 +1,6 @@
 import { Effect } from "effect";
-import type { ActionError } from "../errors";
+import { error_message, type ActionError } from "../errors";
+import { failed_handoff, type Handoff } from "../utils/handoff";
 
 export type ActionOutcome<Result> = {
   result?: Partial<Result>;
@@ -21,4 +22,19 @@ export function with_result<Result, E, R>(
       onFailure: (error) => ({ result, error }),
     }),
   );
+}
+
+/** A handoff only describes the next command; it never fails this one. */
+export function isolate_handoff(command: Handoff["command"]) {
+  return <E extends { readonly message: string }, R>(
+    discover: Effect.Effect<Handoff, E, R>,
+  ): Effect.Effect<Handoff, never, R> =>
+    discover.pipe(
+      Effect.catch((error) =>
+        Effect.succeed(failed_handoff(command, error.message)),
+      ),
+      Effect.catchDefect((defect) =>
+        Effect.succeed(failed_handoff(command, error_message(defect))),
+      ),
+    );
 }

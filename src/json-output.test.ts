@@ -1,13 +1,21 @@
 import { Writable } from "node:stream";
 import { Effect } from "effect";
+import { parse } from "valibot";
 import { describe, expect, it, vi } from "vitest";
 import { parse_runtime_flags } from "./args";
+import { parse_branch_runtime_flags } from "./branch-args";
+import { format_branch_help } from "./branch-help";
 import { command_program } from "./cli/command";
 import { flush_output } from "./cli/output";
 import { action_error } from "./errors";
 import { format_help } from "./help";
-import { fake_services } from "./test/fake-services";
-import { build_commit_payload } from "./utils/json-payload";
+import { fake_services, git_output } from "./test/fake-services";
+import { failed_handoff } from "./utils/handoff";
+import {
+  build_branch_payload,
+  build_commit_payload,
+} from "./utils/json-payload";
+import { BranchState } from "./valibot-state";
 import { run_commit } from "./workflows/commit";
 
 const metadata = { version: "1.0.0", dry_run: false };
@@ -174,5 +182,56 @@ describe("JSON output lifecycle", () => {
         command_program(invocation, version, version.commit_state, command),
       ),
     ).toEqual({ exit_code: 0, stdout: payload() });
+  });
+});
+
+describe("JSON handoff", () => {
+  const next = failed_handoff("better-commits", "test handoff");
+  const state = parse(BranchState, {});
+
+  async function branch(args: string[], error?: string) {
+    const fake = fake_services();
+    fake.files.read_text.mockReturnValue(Effect.succeed('{"version":"1.0.0"}'));
+    fake.git.mockReturnValue(Effect.succeed(git_output(0, "/caller\n")));
+    const handoff = vi.fn(() => Effect.succeed(next));
+    const flags = parse_branch_runtime_flags(args);
+    const reply = await fake.run(
+      command_program(invocation, flags, flags.branch_state, {
+        name: " better-branch ",
+        help: format_branch_help,
+        payload: build_branch_payload,
+        run: () =>
+          Effect.succeed({
+            state,
+            result: { branch: "feat/topic" },
+            error: error === undefined ? undefined : action_error(error),
+          }),
+        handoff,
+      }),
+    );
+    return { reply, handoff };
+  }
+
+  it("adds the next command only after a successful JSON run", async () => {
+    const { reply, handoff } = await branch(["--json"]);
+    expect(reply).toMatchObject({
+      exit_code: 0,
+      stdout: { ok: true, result: { branch: "feat/topic" }, handoff: next },
+    });
+    expect(handoff).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ ok: true, handoff: null }),
+      { cwd: "/caller", git_options: [] },
+      invocation.home,
+    );
+  });
+
+  it.each([
+    ["dry run", ["--json", "--dry-run"], undefined],
+    ["failure", ["--json"], "post-hook failed"],
+    ["human run", ["--no-interactive"], undefined],
+  ])("has no handoff for a %s", async (_name, args, error) => {
+    const { reply, handoff } = await branch(args, error);
+    if (reply.stdout) expect(reply.stdout).toMatchObject({ handoff: null });
+    expect(handoff).not.toHaveBeenCalled();
   });
 });

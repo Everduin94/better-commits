@@ -1,5 +1,6 @@
 import { InferOutput } from "valibot";
 import { BranchState, CommitState } from "../valibot-state";
+import type { Handoff } from "./handoff";
 
 export const JSON_SCHEMA_VERSION = 1;
 
@@ -55,6 +56,7 @@ export type BranchPayload = {
   error: string | null;
   state: BranchStateOutput | null;
   result: BranchResult | null;
+  handoff: Handoff | null;
 };
 
 export type JsonPayload = CommitPayload | BranchPayload;
@@ -122,6 +124,7 @@ type BranchPayloadInput = {
   state?: BranchStateOutput | null;
   result?: Partial<BranchResult> | null;
   error?: string | null;
+  handoff?: Handoff | null;
 };
 
 export function build_branch_payload({
@@ -130,6 +133,7 @@ export function build_branch_payload({
   state = null,
   result = null,
   error = null,
+  handoff = null,
 }: BranchPayloadInput): BranchPayload {
   return {
     schema_version: JSON_SCHEMA_VERSION,
@@ -141,5 +145,6 @@ export function build_branch_payload({
     error,
     state,
     result: result === null ? null : { ...EMPTY_BRANCH_RESULT, ...result },
+    handoff,
   };
 }
