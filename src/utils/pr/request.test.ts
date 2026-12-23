@@ -38,7 +38,12 @@ it("builds literal argv and previews the same request", () => {
 
 it("quotes the retry command without shell expansion or bypassing confirmation", () => {
   expect(
-    format_pr_rerun(request, "fix", "PULL_REQUEST_TEMPLATE/user's fix.md"),
+    format_pr_rerun(
+      request,
+      "fix",
+      "PULL_REQUEST_TEMPLATE/user's fix.md",
+      new Map(),
+    ),
   ).toBe(
     String.raw`better-pull-request --title='Don'\''t expand $HOME' --head='fork:fix/topic' --base='release' --repo='owner/repo' --type='fix' --template='PULL_REQUEST_TEMPLATE/user'\''s fix.md' --draft`,
   );

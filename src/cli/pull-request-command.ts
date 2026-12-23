@@ -39,8 +39,14 @@ export const pull_request_program = Effect.fnUntraced(function* (
   }
   if (flags.has("help")) return { exit_code: 0, stdout: PR_HELP };
   const scripted = json || flags.has("no-interactive");
-  const interactive = !scripted && (yield* terminal.can_prompt);
-  if (!interactive && !scripted && (!dry_run || flags.has("interactive")))
+  const describe = flags.has("describe");
+  const interactive = !scripted && !describe && (yield* terminal.can_prompt);
+  if (
+    !interactive &&
+    !scripted &&
+    !describe &&
+    (!dry_run || flags.has("interactive"))
+  )
     return yield* fail(
       pr_error(
         "INVALID_ARGUMENT",

@@ -441,11 +441,24 @@ better-pull-request --json --dry-run
   pull_request_template.md
 ```
 
+For example, `feat.md`:
+
+```md
+## Why
+{{why}}
+
+## How tested
+{{how_tested?}}
+```
+
 - The first conventional commit since the comparison base sets the title and type. If none matched, use the head commit, then the branch name for type. For a stacked PR, set `--base` or Git's `branch.<name>.gh-merge-base`.
 - The CLI reads templates from the checkout (`.github/`, then root, then `docs/`). Use `--template` or `pull_request.templates` to override the type match. Without a match, use `pull_request_template.md` or the commit body.
 
 - Install and sign in to [GitHub CLI](https://cli.github.com/), then push the head branch yourself. Review the preview and confirm (default No). `--json` and `--no-interactive` create without confirmation; `--dry-run` never calls `gh`.
 - `--base` or `gh-merge-base` sets the PR target; otherwise `gh` uses the repo default. Use `--head OWNER:BRANCH` and `--repo OWNER/REPO` for forks. `--draft` and `--no-draft` override `pull_request.draft` (repo, then home). Check GitHub before retrying a failed create.
+
+- `{{why}}` is required; `{{how_tested?}}` is optional. Use `--describe --json` to find the fields, then pass values like `--var-how-tested "Ran the unit tests"`. A dry run shows missing fields; create stops until they're filled.
+- Built-ins are optional: `scope`, `ticket`, `description`, `subject` and `body` are editable with `--var-*`. `type`, `branch`, `head` and `base` come from the plan. In a commit description, mark a numeric ticket with `#` or your configured brackets so it isn't mistaken for prose. GitHub's editor shows the braces as text. Use `\{{name}}` for literal braces in CLI output. Use lowercase `snake_case`; other spellings are left as written with a warning.
 
 ## 💡 Tips & Tricks
 

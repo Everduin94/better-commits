@@ -8,6 +8,7 @@ import { parse_subject, split_commit_message } from "./commit-message";
 import type { PrOptions } from "./options";
 import type { PrState } from "./output";
 import { branch_type_options } from "./selection";
+import { field_answer, type Builtins } from "./template";
 
 export type LocalPrContext = {
   branch: string;
@@ -55,6 +56,21 @@ export function resolve_pr_context(
       `Branch name suggests "${branch_type}" but the selected type is "${type}". Check --base and --type.`,
     );
 
+  const head_source = options.values.has("head") ? "flag" : "git";
+  const builtins: Builtins = {
+    type: field_answer(type, type_source),
+    branch: field_answer(branch, head_source),
+    head: field_answer(local.head, head_source),
+    base: field_answer(local.base, options.values.has("base") ? "flag" : "git"),
+    scope: field_answer(scope, parsed.scope ? message_source : "branch_name"),
+    ticket: field_answer(
+      ticket,
+      parsed.ticket ? message_source : "branch_name",
+    ),
+    subject: field_answer(subject, message_source),
+    description: field_answer(parsed.description, message_source),
+    body: field_answer(body, message_source),
+  };
   const state: PrState = {
     type,
     type_source,
@@ -64,8 +80,9 @@ export function resolve_pr_context(
     head_sha: local.head_sha,
     base: local.base,
     compare: local.compare,
+    values: {},
   };
   const title =
     options.values.get("title") ?? (subject.trim() ? subject : branch);
-  return { state, title, body, warnings };
+  return { state, title, builtins, warnings };
 }

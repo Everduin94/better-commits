@@ -17,6 +17,9 @@ it.each([
   [["--draft", "--no-draft"], /not both/],
   [["--head=one:two:three"], /BRANCH or OWNER:BRANCH/],
   [["--repo=example"], /OWNER\/REPO/],
+  [["--var-why", "--dry-run"], /Missing value/],
+  [["--var-why=foo", "--var-why=bar"], /Duplicate flag/],
+  [["--help", "--var-why=foo"], /describe/],
 ])("rejects invalid arguments %j", (args, message) => {
   expect(parse_pr_options(args).error).toMatch(message);
 });
@@ -26,4 +29,17 @@ it("recognizes aliases and does not mistake a value for --json", () => {
   expect(parsed.error).toBeUndefined();
   expect([...parsed.flags]).toEqual(["version", "help"]);
   expect(parsed.values.get("title")).toBe("--json");
+});
+
+it("defers template flags, including an explicitly blank value", () => {
+  const parsed = parse_pr_options([
+    "--var-optional=",
+    "--var-how-tested",
+    "in CI",
+  ]);
+  expect(parsed.error).toBeUndefined();
+  expect([...parsed.fields]).toEqual([
+    ["--var-optional", ""],
+    ["--var-how-tested", "in CI"],
+  ]);
 });

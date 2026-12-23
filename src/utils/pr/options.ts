@@ -9,6 +9,7 @@ const BOOLEAN_FLAGS = [
   "dry-run",
   "draft",
   "no-draft",
+  "describe",
 ] as const;
 const VALUE_FLAGS = [
   "type",
@@ -25,12 +26,14 @@ type ValueFlag = (typeof VALUE_FLAGS)[number];
 export type PrOptions = {
   flags: ReadonlySet<BooleanFlag>;
   values: ReadonlyMap<ValueFlag, string>;
+  fields: ReadonlyMap<string, string>;
   error?: string;
 };
 
 export function parse_pr_options(argv: readonly string[]): PrOptions {
   const flags = new Set<BooleanFlag>();
   const values = new Map<ValueFlag, string>();
+  const fields = new Map<string, string>();
   let error: string | undefined;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -49,14 +52,15 @@ export function parse_pr_options(argv: readonly string[]): PrOptions {
       continue;
     }
     const key = VALUE_FLAGS.find((flag) => flag === name);
-    if (!key) {
+    const dynamic = /^var-[a-z][a-z0-9-]*$/.test(name);
+    if (!key && !dynamic) {
       error ??= `Unknown flag --${name}. See --help.`;
       continue;
     }
     const next = argv[i + 1];
     const value = inline ?? (next?.startsWith("-") ? undefined : next);
     if (inline === undefined && value !== undefined) i++;
-    if (value === undefined || !value.trim()) {
+    if (value === undefined || (!dynamic && !value.trim())) {
       error ??= `Missing value for --${name}`;
       continue;
     }
@@ -64,8 +68,14 @@ export function parse_pr_options(argv: readonly string[]): PrOptions {
       error ??= `NUL is not allowed in --${name}`;
       continue;
     }
-    if (values.has(key)) error ??= `Duplicate flag --${name}`;
-    values.set(key, value);
+    if (key) {
+      if (values.has(key)) error ??= `Duplicate flag --${name}`;
+      values.set(key, value);
+    } else {
+      const flag = `--${name}`;
+      if (fields.has(flag)) error ??= `Duplicate flag ${flag}`;
+      fields.set(flag, value);
+    }
   }
 
   if (flags.has("interactive")) {
@@ -73,7 +83,10 @@ export function parse_pr_options(argv: readonly string[]): PrOptions {
       error ??= "--json implies --no-interactive. Drop --interactive.";
     if (flags.has("no-interactive"))
       error ??= "Use either --interactive or --no-interactive, not both.";
+    if (flags.has("describe")) error ??= "--describe does not prompt.";
   }
+  if (fields.size && (flags.has("help") || flags.has("version")))
+    error ??= "Use --describe to check template flags.";
   const type = values.get("type");
   if (type && !PR_TYPE_PATTERN.test(type.toLowerCase()))
     error ??= "--type must be a word like feat, fix, or hot-fix.";
@@ -90,5 +103,5 @@ export function parse_pr_options(argv: readonly string[]): PrOptions {
     error ??= "--repo must be [HOST/]OWNER/REPO.";
   const title = values.get("title");
   if (title && /[\r\n]/.test(title)) error ??= "--title must be one line.";
-  return { flags, values, error };
+  return { flags, values, fields, error };
 }

@@ -1,6 +1,7 @@
 import type { PullRequestError } from "../../pull-request-error";
 import { JSON_SCHEMA_VERSION } from "../json-payload";
 import type { TemplateSelection } from "./selection";
+import type { PrField } from "./template";
 
 type Comparison = { ref: string; sha: string; commit_count: number | null };
 
@@ -13,18 +14,22 @@ export type PrState = {
   head_sha: string | null;
   base: string | null;
   compare: Comparison | null;
+  values: Record<string, PrField["value"]>;
 };
 
 export type PrResult = {
-  kind: "plan" | "create";
+  kind: "describe" | "plan" | "create";
   template: string | null;
   template_source: TemplateSelection["source"];
+  templates?: string[];
   title: string;
-  body: string;
+  body: string | null;
+  fields: PrField[];
   ready: boolean;
+  missing: string[];
   warnings: string[];
-  gh_argv: string[];
-  gh_cwd: string;
+  gh_argv: string[] | null;
+  gh_cwd: string | null;
   created: boolean | null;
   url: string | null;
   number: number | null;
