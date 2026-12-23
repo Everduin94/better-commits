@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, Layer } from "effect";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { git_add, git_status } from "./git";
 import { CommandError, Commands } from "./services/commands";
 import { Terminal } from "./services/terminal";
@@ -129,6 +129,10 @@ describe("git_add", () => {
       const cwd = mkdtempSync(join(tmpdir(), "better-commits-staging-"));
       const run = (args: string[]) =>
         execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" });
+      // A Git hook or rebase --exec can point child Git commands at the caller's repo.
+      for (const key of Object.keys(process.env)) {
+        if (/^GIT_/i.test(key)) vi.stubEnv(key, undefined);
+      }
       try {
         run(["init", "--quiet", "--template="]);
         const selected = [
@@ -169,6 +173,7 @@ describe("git_add", () => {
             .sort(),
         ).toEqual(selected.sort());
       } finally {
+        vi.unstubAllEnvs();
         rmSync(cwd, { recursive: true, force: true });
       }
     },
