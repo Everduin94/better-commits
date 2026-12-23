@@ -31,20 +31,29 @@ ${to_definition_lines(definitions)}
   better-commits --json ... | better-pull-request --json --dry-run
 `;
 
+const TYPE_SOURCES = {
+  flag: "from --type",
+  stdin: "from piped commit",
+  branch_commits: "from commits",
+  head_commit: "from head commit",
+  branch_name: "from branch name",
+};
+
 export function format_pr_inference(
   state: PrState,
   selection: TemplateSelection,
   warnings: string[],
 ) {
-  const type = state.type
-    ? `Type ${state.type} (${state.type_source})`
-    : "No type inferred";
+  const type =
+    state.type && state.type_source
+      ? `Type ${state.type} (${TYPE_SOURCES[state.type_source]})`
+      : "No type inferred";
   const parts = [type, template_reason(selection, state.type)];
   const count = state.compare?.commit_count;
-  if (state.compare && count != null)
-    parts.push(
-      `${count} ${count === 1 ? "commit" : "commits"} since ${state.compare.ref}`,
-    );
+  if (state.compare && count != null) {
+    const ref = state.compare.ref.replace(/^refs\/(?:heads|remotes)\//, "");
+    parts.push(`${count} ${count === 1 ? "commit" : "commits"} since ${ref}`);
+  }
   const summary = parts.join("; ");
   return display_text(
     warnings.length ? `${summary}. ${warnings.join(" ")}` : summary,

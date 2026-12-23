@@ -22,7 +22,13 @@ const BUILTIN_FLAGS = {
 
 type Builtin = keyof typeof BUILTIN_FLAGS;
 type FieldSource =
-  "flag" | "git" | "stdin" | "branch_commits" | "head_commit" | "branch_name";
+  | "flag"
+  | "git"
+  | "stdin"
+  | "prompt"
+  | "branch_commits"
+  | "head_commit"
+  | "branch_name";
 type Answer = { value: string | null; source: FieldSource | null };
 export type Builtins = Record<Builtin, Answer>;
 export type PrField = Answer & {
@@ -38,7 +44,7 @@ type Edit = {
   render: (values: ReadonlyMap<string, string | null>) => string;
 };
 
-function is_builtin(name: string): name is Builtin {
+export function is_builtin(name: string): name is Builtin {
   return Object.hasOwn(BUILTIN_FLAGS, name);
 }
 
@@ -128,6 +134,15 @@ export function parse_template(
       return body + source.slice(cursor);
     },
   };
+}
+
+export function rerun_field_flags(fields: PrField[]) {
+  const flags: [string, string][] = [];
+  for (const field of fields) {
+    if (field.flag && (field.source === "flag" || field.source === "prompt"))
+      flags.push([field.flag, field.value ?? ""]);
+  }
+  return flags;
 }
 
 export function apply_field_flags(

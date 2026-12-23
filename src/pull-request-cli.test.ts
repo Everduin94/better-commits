@@ -167,7 +167,9 @@ it("plans from a subdirectory using local edits, and explains a default", () => 
     },
   });
   expect(outcome.stderr).toContain('no "chore" template, using the default');
-  expect(outcome.stderr).toContain("1 commit since refs/heads/main");
+  expect(outcome.stderr).toContain("Type chore (from commits)");
+  expect(outcome.stderr).toContain("1 commit since main");
+  expect(outcome.stderr).not.toContain("refs/heads/main");
   expect(existsSync(join(home, ".better-commits.jsonc"))).toBe(false);
   expect(existsSync(join(home, ".config"))).toBe(false);
 });
@@ -602,7 +604,8 @@ it("uses origin/HEAD as a compare hint, not a gh target or push check", () => {
       ],
     },
   });
-  expect(outcome.stderr).not.toMatch(/pushed|in.sync/);
+  expect(outcome.stderr).toContain("1 commit since origin/trunk");
+  expect(outcome.stderr).not.toMatch(/pushed|in.sync|refs\/remotes\//);
   expect(existsSync(gh_log)).toBe(false);
 });
 

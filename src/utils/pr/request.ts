@@ -41,7 +41,7 @@ export function format_pr_rerun(
   request: PrRequest,
   type: string | null,
   template: string | null,
-  field_flags: ReadonlyMap<string, string>,
+  field_flags: Iterable<[string, string]>,
 ) {
   const flags = [
     ["--title", request.title],

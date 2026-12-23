@@ -3,6 +3,7 @@ import { beforeEach, expect, it } from "vitest";
 import { pull_request_program } from "../cli/pull-request-command";
 import { Cancelled, PromptError } from "../services/terminal";
 import { fake_services, git_output, repo } from "../test/fake-services";
+import { optional_message } from "../utils/messages";
 import { parse_pr_options } from "../utils/pr/options";
 
 const invocation = {
@@ -11,6 +12,7 @@ const invocation = {
   package_json: "/tool/package.json",
 };
 const sha = "a".repeat(40);
+const fake_url = "https://example.invalid/owner/repo/pull/42";
 let fake: ReturnType<typeof fake_services>;
 
 beforeEach(() => {
@@ -37,6 +39,25 @@ function default_template(body: string) {
   );
   fake.files.read_template.mockReturnValue(Effect.succeed(body));
   fake.files.read_text.mockReturnValue(Effect.succeed('{"version":"1.2.3"}'));
+}
+
+function template_choices(
+  name: string,
+  content = "Custom {{verify}}\nNotes: {{extra?}}\nBuilt-in: {{ticket}}",
+) {
+  fake.files.list_directory.mockImplementation((path) =>
+    Effect.succeed(
+      path === repo.cwd
+        ? [
+            { name: "pull_request_template.md", kind: "file" },
+            { name: "PULL_REQUEST_TEMPLATE", kind: "directory" },
+          ]
+        : [{ name, kind: "file" }],
+    ),
+  );
+  fake.files.read_template.mockImplementation((_root, path) =>
+    Effect.succeed(path.endsWith(`/${name}`) ? content : "Default {{kept?}}"),
+  );
 }
 
 function run(...args: string[]) {
@@ -285,3 +306,118 @@ it("uses the declared type only when the piped commit is no longer conventional"
   });
   expect(fake.create_pr).not.toHaveBeenCalled();
 });
+
+it("offers the default first, prompts in order, and previews answers before create", async () => {
+  template_choices("docs.md");
+  fake.terminal.can_prompt.mockReturnValue(true);
+  fake.terminal.select.mockReturnValue(
+    Effect.succeed("PULL_REQUEST_TEMPLATE/docs.md"),
+  );
+  fake.terminal.text
+    .mockReturnValueOnce(Effect.succeed("Edited PR title"))
+    .mockReturnValueOnce(Effect.succeed("Ran tests"))
+    .mockReturnValueOnce(Effect.succeed(""));
+  fake.create_pr.mockReturnValue(Effect.succeed(git_output(0, fake_url)));
+  expect(await run()).toEqual({ exit_code: 0 });
+  expect(fake.terminal.select).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      initialValue: "pull_request_template.md",
+      options: expect.arrayContaining([
+        {
+          value: "PULL_REQUEST_TEMPLATE/docs.md",
+          label: "PULL_REQUEST_TEMPLATE/docs.md",
+        },
+      ]),
+    }),
+    undefined,
+  );
+  const calls = fake.terminal.text.mock.calls;
+  expect(calls.map(([props]) => props.message)).toEqual([
+    "PR title",
+    "Verify",
+    optional_message("Extra"),
+  ]);
+  expect(calls[0][0].initialValue).toBe("feat(cli): DEMO-42 add parser");
+  expect(calls[1][0].validate?.(" ")).toBe("A value is required");
+  expect(calls[2][0].validate?.("")).toBeUndefined();
+  const order = [
+    fake.terminal.banner,
+    fake.terminal.log,
+    fake.terminal.select,
+    fake.terminal.text,
+    fake.terminal.note,
+    fake.terminal.confirm,
+    fake.create_pr,
+  ].map((mock) => mock.mock.invocationCallOrder[0]);
+  expect(order).toEqual(order.toSorted((a, b) => a - b));
+  expect(fake.create_pr).toHaveBeenCalledExactlyOnceWith(
+    repo.cwd,
+    [
+      "pr",
+      "create",
+      "--title",
+      "Edited PR title",
+      "--body-file",
+      "-",
+      "--head",
+      "feat/topic",
+    ],
+    "Custom Ran tests\nNotes: \nBuilt-in: DEMO-42",
+  );
+});
+
+it.each([
+  ["feat.md", []],
+  ["feature.md", []],
+  ["docs.md", ["--var-kept=Good"]],
+  ["docs.md", ["--template=PULL_REQUEST_TEMPLATE/docs.md"]],
+])(
+  "does not reopen template or field choices answered by inference/flags (%s)",
+  async (name, args) => {
+    template_choices(name, "Typed template");
+    fake.terminal.can_prompt.mockReturnValue(true);
+    expect(await run("--dry-run", "--title=Given", ...args)).toEqual({
+      exit_code: 0,
+    });
+    expect(fake.terminal.select).not.toHaveBeenCalled();
+    expect(fake.terminal.text).not.toHaveBeenCalled();
+    expect(fake.create_pr).not.toHaveBeenCalled();
+  },
+);
+
+it("preserves prompted and flagged answers when gh returns no usable URL", async () => {
+  default_template("## What changed?\n{{what_changed}}\nNotes: {{notes?}}\n");
+  fake.terminal.can_prompt.mockReturnValue(true);
+  fake.terminal.text.mockReturnValue(Effect.succeed("It's $HOME"));
+  fake.create_pr.mockReturnValue(Effect.succeed(git_output(0)));
+  expect(await run("--title=Given", "--var-notes=")).toEqual({ exit_code: 1 });
+  expect(fake.terminal.diagnostic).toHaveBeenCalledWith(
+    expect.stringContaining(
+      String.raw`--var-what-changed='It'\''s $HOME' --var-notes=''`,
+    ),
+  );
+  expect(fake.terminal.log).toHaveBeenCalledWith(
+    "error",
+    expect.stringContaining("without a PR URL"),
+  );
+  expect(fake.create_pr).toHaveBeenCalledOnce();
+});
+
+it.each(["template", "title", "field"])(
+  "cannot reach create after cancelling the %s prompt",
+  async (where) => {
+    template_choices("docs.md");
+    fake.terminal.can_prompt.mockReturnValue(true);
+    const cancelled = Effect.fail(new Cancelled());
+    if (where === "template") fake.terminal.select.mockReturnValue(cancelled);
+    if (where === "title") fake.terminal.text.mockReturnValue(cancelled);
+    if (where === "field")
+      fake.terminal.text
+        .mockReturnValueOnce(Effect.succeed("PR title"))
+        .mockReturnValue(cancelled);
+    expect(await run()).toEqual({ exit_code: 0 });
+    expect(fake.terminal.note).not.toHaveBeenCalled();
+    expect(fake.terminal.confirm).not.toHaveBeenCalled();
+    expect(fake.create_pr).not.toHaveBeenCalled();
+  },
+);

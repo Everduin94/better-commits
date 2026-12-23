@@ -463,6 +463,8 @@ For example, `feat.md`:
 - Use `better-commits && better-pull-request` for prompts. The JSON pipe is for scripts and agents; the producer can commit even when the PR is a dry run. Input must match the head branch and SHA. A failed, stale or empty pipe can't create a PR; use `--no-stdin` for an ad hoc script. On POSIX, `/dev/null` (including a closed stdin that Node reopens as `/dev/null`) counts as ad hoc; other redirected character devices don't.
 - Piped input uses the saved commit subject, including hook edits. A dry-run commit can only feed a PR dry run. It can also fill `closes`, `breaking_title`, `breaking_body`, `deprecates_title`, `deprecates_body` and `custom_footer`.
 
+- On a terminal, edit the suggested title and fill in the fields. Flags skip their prompts. You can pick another template if routing falls back and you didn't pass field flags. If `gh` fails, the CLI prints a command with your answers so you can review them again.
+
 ## 💡 Tips & Tricks
 
 ### Building / Versioning
