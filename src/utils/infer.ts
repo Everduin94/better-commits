@@ -54,6 +54,13 @@ function escape_regexp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+export function has_branch_segment(branch: string, value: string): boolean {
+  return (
+    !!value &&
+    new RegExp(`(?:^|[/_-])${escape_regexp(value)}(?=$|[/_-])`).test(branch)
+  );
+}
+
 export function infer_scope_from_branch(
   branch: string,
   options: { value: string }[],
@@ -62,9 +69,5 @@ export function infer_scope_from_branch(
     .map((option) => option.value)
     .filter((scope) => scope && scope !== CUSTOM_SCOPE_KEY)
     .sort((a, b) => b.length - a.length);
-  return (
-    scopes.find((scope) =>
-      new RegExp(`(?:^|[/_-])${escape_regexp(scope)}(?=$|[/_-])`).test(branch),
-    ) ?? ""
-  );
+  return scopes.find((scope) => has_branch_segment(branch, scope)) ?? "";
 }

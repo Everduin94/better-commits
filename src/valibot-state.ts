@@ -1,4 +1,5 @@
 import * as v from "valibot";
+import { PR_TYPE_PATTERN, is_template_path } from "./utils/pr/selection";
 import {
   BRANCH_ORDER_DEFAULTS,
   CUSTOM_SCOPE_KEY,
@@ -233,6 +234,21 @@ export const Config = v.object({
       folder_template: v.optional(
         v.string(),
         "{{repo_name}}-{{ticket}}-{{branch_description}}",
+      ),
+    }),
+    {},
+  ),
+  pull_request: v.optional(
+    v.object({
+      templates: v.optional(
+        v.record(
+          v.pipe(v.string(), v.regex(PR_TYPE_PATTERN)),
+          v.pipe(
+            v.string(),
+            v.check(is_template_path, "Use a repo-relative template path"),
+          ),
+        ),
+        {},
       ),
     }),
     {},

@@ -35,33 +35,12 @@ export const load_setup = Effect.fnUntraced(function* (
   const files = yield* Files;
   yield* terminal.banner(name);
 
-  // Parse the home config first even when a repo config is present: three
-  // preference fields can still come from home, and an invalid file isn't ignored.
-  const home_path = yield* find_config(home);
-  const global = home_path ? yield* load_config(home_path) : null;
-  const repo = yield* locate_repo(invocation_repo);
-  const repo_path = yield* find_config(repo.cwd);
-
-  if (repo_path) {
+  const setup = yield* read_setup(invocation_repo, home);
+  if (setup.config_source === "repository")
     yield* terminal.log("step", "Reading from Repository Config");
-    const local = yield* load_config(repo_path);
-    return {
-      config: global ? merge_config(local, global) : local,
-      config_source: "repository",
-      repo,
-    } satisfies LoadedSetup;
-  }
-  if (global) {
+  else if (setup.config_source === "global")
     yield* terminal.log("step", "Reading from Global Config");
-    return {
-      config: global,
-      config_source: "global",
-      repo,
-    } satisfies LoadedSetup;
-  }
-
-  const config = parse(Config, {});
-  if (create_config) {
+  else if (create_config) {
     yield* terminal.log(
       "step",
       `Config not found. Generating default ${CONFIG_FILE_NAME} at $HOME`,
@@ -71,7 +50,27 @@ export const load_setup = Effect.fnUntraced(function* (
       DEFAULT_CONFIG_TEMPLATE,
     );
   }
-  return { config, config_source: "none", repo } satisfies LoadedSetup;
+  return setup;
+});
+
+export const read_setup = Effect.fnUntraced(function* (
+  invocation_repo: RepoContext,
+  home: string,
+  require_worktree = false,
+) {
+  // Home preferences still apply when the repo has a config.
+  const global = yield* read_config_at(home);
+  const repo = yield* locate_repo(invocation_repo, require_worktree);
+  const local = yield* read_config_at(repo.cwd);
+  const config =
+    local && global
+      ? merge_config(local, global)
+      : (local ?? global ?? parse(Config, {}));
+  return {
+    config,
+    config_source: local ? "repository" : global ? "global" : "none",
+    repo,
+  } satisfies LoadedSetup;
 });
 
 export const find_config = Effect.fnUntraced(function* (base_path: string) {
@@ -81,6 +80,11 @@ export const find_config = Effect.fnUntraced(function* (base_path: string) {
     if (yield* files.exists(path)) return path;
   }
   return null;
+});
+
+const read_config_at = Effect.fnUntraced(function* (directory: string) {
+  const path = yield* find_config(directory);
+  return path ? yield* load_config(path) : null;
 });
 
 const load_config = Effect.fnUntraced(function* (path: string) {

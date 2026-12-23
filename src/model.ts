@@ -11,6 +11,7 @@ export type ConfigSource = "repository" | "global" | "none";
 export type RepoContext = {
   readonly cwd: string;
   readonly git_options: readonly string[];
+  readonly local_only?: boolean;
 };
 
 export type Invocation = {

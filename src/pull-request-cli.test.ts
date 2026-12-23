@@ -1,0 +1,425 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import type { PullRequestPayload } from "./utils/pr/output";
+
+const tsx = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
+const cli = fileURLToPath(new URL("./pull-request.ts", import.meta.url));
+let root: string;
+let cwd: string;
+let home: string;
+let env: NodeJS.ProcessEnv;
+
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), "better-pr-")));
+  cwd = join(root, "repo with spaces");
+  home = join(root, "home");
+  mkdirSync(cwd);
+  mkdirSync(home);
+  env = {
+    ...Object.fromEntries(
+      Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)),
+    ),
+    HOME: home,
+    USERPROFILE: home,
+    XDG_CONFIG_HOME: join(home, ".config"),
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: join(home, ".gitconfig"),
+    GIT_CEILING_DIRECTORIES: root,
+    NODE_OPTIONS: "",
+    NO_COLOR: "1",
+  };
+  git("init", "--quiet", "--initial-branch=main", "--template=");
+  git("config", "user.name", "PR CLI Tests");
+  git("config", "user.email", "pr-cli@example.invalid");
+  commit("Initial commit");
+});
+
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+function git(...args: string[]) {
+  return execFileSync("git", args, {
+    cwd,
+    env,
+    encoding: "utf8",
+    stdio: "pipe",
+  }).trimEnd();
+}
+
+function commit(subject: string, ...args: string[]) {
+  return git("commit", "--quiet", "--allow-empty", "-m", subject, ...args);
+}
+
+function run(args: string[], directory = cwd) {
+  const outcome = spawnSync(process.execPath, ["--import", tsx, cli, ...args], {
+    cwd: directory,
+    env,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: 10_000,
+  });
+  if (outcome.error) throw outcome.error;
+  return outcome;
+}
+
+function document(outcome: ReturnType<typeof run>, ok = true) {
+  expect(outcome.status, outcome.stderr).toBe(ok ? 0 : 1);
+  const payload = JSON.parse(outcome.stdout) as PullRequestPayload;
+  expect(payload).toMatchObject({
+    tool: "better-pull-request",
+    command: "pull-request",
+    schema_version: 1,
+    ok,
+  });
+  return payload;
+}
+
+function templates() {
+  mkdirSync(join(cwd, ".github/PULL_REQUEST_TEMPLATE"), { recursive: true });
+  for (const type of ["feat", "fix", "docs"]) {
+    writeFileSync(
+      join(cwd, `.github/PULL_REQUEST_TEMPLATE/${type}.md`),
+      `${type} template\n`,
+    );
+  }
+  writeFileSync(
+    join(cwd, ".github/pull_request_template.md"),
+    "Default template\n",
+  );
+}
+
+it("plans from a subdirectory using local edits, and explains a default", () => {
+  templates();
+  git("checkout", "-qb", "chore/tooling");
+  commit("chore(cli): TASK-42 update scripts");
+  const directory = join(cwd, "nested checkout path");
+  mkdirSync(directory);
+  const outcome = run(["--json", "--dry-run"], directory);
+  expect(document(outcome)).toMatchObject({
+    dry_run: true,
+    state: {
+      type: "chore",
+      type_source: "branch_commits",
+      scope: "cli",
+      ticket: "TASK-42",
+      compare: { ref: "refs/heads/main", commit_count: 1 },
+    },
+    result: {
+      title: "chore(cli): TASK-42 update scripts",
+      template: ".github/pull_request_template.md",
+      template_source: "default",
+      body: "Default template\n",
+      created: false,
+    },
+  });
+  expect(outcome.stderr).toContain('no "chore" template, using the default');
+  expect(outcome.stderr).toContain("1 commit since refs/heads/main");
+  expect(existsSync(join(home, ".better-commits.jsonc"))).toBe(false);
+  expect(existsSync(join(home, ".config"))).toBe(false);
+});
+
+it("uses a two-dot range: base-only commits do not route the PR", () => {
+  templates();
+  git("branch", "feat/topic");
+  commit("fix: base only");
+  git("checkout", "-q", "feat/topic");
+  commit("feat: branch only");
+  commit("docs: document it");
+  const payload = document(run(["--json", "--dry-run"]));
+  expect(payload).toMatchObject({
+    state: {
+      type: "feat",
+      type_source: "branch_commits",
+      compare: { commit_count: 2 },
+    },
+    result: {
+      title: "feat: branch only",
+      template: ".github/PULL_REQUEST_TEMPLATE/feat.md",
+    },
+  });
+});
+
+it("warns about a stacked branch, then follows gh-merge-base and --base", () => {
+  templates();
+  git("checkout", "-qb", "feat/parent");
+  commit("feat: parent");
+  git("checkout", "-qb", "fix/child");
+  commit("fix: child");
+  const flags = ["--dry-run", "--json"];
+  const stacked = document(run(flags));
+  expect(stacked.result).toMatchObject({
+    title: "feat: parent",
+    warnings: [expect.stringContaining('suggests "fix"')],
+  });
+  git("config", "branch.fix/child.gh-merge-base", "feat/parent");
+  git("update-ref", "refs/remotes/origin/feat/parent", "feat/parent");
+  expect(document(run(flags))).toMatchObject({
+    state: {
+      type: "fix",
+      base: "feat/parent",
+      compare: { ref: "refs/remotes/origin/feat/parent", commit_count: 1 },
+    },
+    result: {
+      title: "fix: child",
+      template: ".github/PULL_REQUEST_TEMPLATE/fix.md",
+      warnings: [],
+    },
+  });
+  expect(
+    document(
+      run([...flags, "--base=main", "--title=change the title", "--type=docs"]),
+    ),
+  ).toMatchObject({
+    state: {
+      type: "docs",
+      type_source: "flag",
+      base: "main",
+      compare: { commit_count: 2 },
+    },
+    result: {
+      title: "change the title",
+      template: ".github/PULL_REQUEST_TEMPLATE/docs.md",
+    },
+  });
+});
+
+it("does not walk merges or their side commits and keeps the representative body", () => {
+  git("checkout", "-qb", "docs/side");
+  commit("docs: side");
+  git("checkout", "-qb", "feat/topic", "main");
+  commit("feat: topic", "-m", "Representative body\n\nFooter: kept");
+  git("merge", "--no-ff", "--quiet", "-m", "fix: merge side", "docs/side");
+  expect(document(run(["--json", "--dry-run"]))).toMatchObject({
+    state: { compare: { commit_count: 1 } },
+    result: {
+      template_source: "none",
+      title: "feat: topic",
+      body: "Representative body\n\nFooter: kept",
+    },
+  });
+});
+
+it("uses the oldest conventional commit at 100 and falls back to head at 101", () => {
+  git("checkout", "-qb", "topic");
+  const parent = git("rev-parse", "HEAD");
+  const input = Array.from({ length: 100 }, (_, i) => {
+    const subject = i ? `fix: later ${i}` : "docs: first";
+    const from = i === 0 ? `from ${parent}\n` : "";
+    return `commit refs/heads/topic\ncommitter PR CLI Tests <pr-cli@example.invalid> ${1700000000 + i} +0000\ndata ${subject.length}\n${subject}\n${from}\n`;
+  }).join("");
+  execFileSync("git", ["fast-import", "--quiet"], {
+    cwd,
+    env,
+    input,
+    stdio: "pipe",
+  });
+  expect(document(run(["--json", "--dry-run"]))).toMatchObject({
+    state: { compare: { commit_count: 100 }, type: "docs" },
+  });
+  commit("fix: overflow");
+  expect(document(run(["--json", "--dry-run"]))).toMatchObject({
+    state: {
+      compare: { commit_count: null },
+      type: "fix",
+      type_source: "head_commit",
+    },
+    result: {
+      title: "fix: overflow",
+      warnings: [expect.stringContaining("More than 100 commits")],
+    },
+  });
+}, 10_000);
+
+it("does not infer a complete commit range in a depth-1 clone with a separate cached base", () => {
+  git("checkout", "-qb", "topic");
+  commit("feat: first");
+  commit("fix: later");
+  const shallow = join(root, "shallow");
+  git(
+    "clone",
+    "--quiet",
+    "--depth=1",
+    "--branch",
+    "topic",
+    pathToFileURL(cwd).href,
+    shallow,
+  );
+  git(
+    "-C",
+    shallow,
+    "fetch",
+    "--quiet",
+    "--depth=1",
+    "origin",
+    "main:refs/remotes/origin/main",
+  );
+  expect(
+    document(run(["--json", "--dry-run", "--base=main"], shallow)),
+  ).toMatchObject({
+    state: {
+      type: "fix",
+      type_source: "head_commit",
+      compare: { ref: "refs/remotes/origin/main", commit_count: null },
+    },
+    result: {
+      title: "fix: later",
+      warnings: [expect.stringContaining("Shallow history")],
+    },
+  });
+}, 10_000);
+
+it("falls back to head and configured branch types when no compare ref exists", () => {
+  git("branch", "-m", "dev/documentation/task");
+  commit("First line\nSecond subject line", "-m", "Body");
+  expect(document(run(["--json", "--dry-run"]))).toMatchObject({
+    state: {
+      compare: null,
+      base: null,
+      type: "documentation",
+      type_source: "branch_name",
+    },
+    result: {
+      title: "First line",
+      warnings: [expect.stringContaining("No local compare ref")],
+    },
+  });
+  writeFileSync(
+    join(cwd, ".better-commits.json"),
+    JSON.stringify({ commit_type: { infer_type_from_branch: false } }),
+  );
+  expect(document(run(["--json", "--dry-run"]))).toMatchObject({
+    state: { type: null, type_source: null },
+  });
+});
+
+it.skipIf(process.platform === "win32")(
+  "discovers case-insensitive names but ignores symlinks and nested templates",
+  () => {
+    mkdirSync(join(cwd, ".github/pull_request_TEMPLATE/nested"), {
+      recursive: true,
+    });
+    writeFileSync(
+      join(cwd, ".github/pull_request_TEMPLATE/nested/feat.md"),
+      "Nested",
+    );
+    writeFileSync(join(cwd, ".github/PULL_REQUEST_TEMPLATE.TXT"), "Default");
+    writeFileSync(join(cwd, ".github/pull_request_TEMPLATE/FeAt.TxT"), "Type");
+    symlinkSync("FeAt.TxT", join(cwd, ".github/pull_request_TEMPLATE/feat.md"));
+    symlinkSync(
+      ".github/pull_request_TEMPLATE",
+      join(cwd, "PULL_REQUEST_TEMPLATE"),
+    );
+    mkdirSync(join(cwd, "other"));
+    writeFileSync(join(cwd, "other/PULL_REQUEST_TEMPLATE.md"), "Other");
+    symlinkSync("other", join(cwd, "docs"));
+    expect(
+      document(run(["--json", "--dry-run", "--type=feat"])).result?.body,
+    ).toBe("Type");
+    expect(
+      document(run(["--json", "--dry-run", "--type=chore"])).result?.body,
+    ).toBe("Default");
+    expect(
+      document(
+        run([
+          "--json",
+          "--dry-run",
+          "--template=PULL_REQUEST_TEMPLATE/FeAt.TxT",
+        ]),
+        false,
+      ).error_code,
+    ).toBe("TEMPLATE_INVALID");
+  },
+);
+
+it("validates PR config and prefers the repo's mapping over home's", () => {
+  templates();
+  const config = (path: string) =>
+    JSON.stringify({ pull_request: { templates: { feat: path } } });
+  writeFileSync(
+    join(home, ".better-commits.json"),
+    config(".github/pull_request_template.md"),
+  );
+  const flags = ["--json", "--dry-run", "--type=feat"];
+  expect(document(run(flags)).result?.body).toBe("Default template\n");
+  const local = join(cwd, ".better-commits.jsonc");
+  writeFileSync(local, config(".github/PULL_REQUEST_TEMPLATE/fix.md"));
+  expect(document(run(flags)).result).toMatchObject({
+    template_source: "config",
+    body: "fix template\n",
+  });
+  writeFileSync(local, config("../feat.md"));
+  expect(document(run(flags), false)).toMatchObject({
+    error_code: "CONFIG_INVALID",
+    error: expect.stringContaining("pull_request.templates.feat"),
+  });
+});
+
+it("reports an invalid home config even when a repo config exists", () => {
+  writeFileSync(join(home, ".better-commits.json"), "invalid JSON");
+  writeFileSync(join(cwd, ".better-commits.json"), "{}");
+  expect(document(run(["--json", "--dry-run"]), false)).toMatchObject({
+    error_code: "CONFIG_INVALID",
+    error: expect.stringContaining(home),
+  });
+});
+
+it("uses the configured ticket layout when selecting the representative commit", () => {
+  templates();
+  git("checkout", "-qb", "topic");
+  writeFileSync(
+    join(cwd, ".better-commits.json"),
+    JSON.stringify({
+      check_ticket: { title_position: "before-colon", surround: "[]" },
+    }),
+  );
+  commit("fix(ui) [DEMO-8]: fix it");
+  commit("docs: later");
+  expect(document(run(["--json", "--dry-run"]))).toMatchObject({
+    state: { type: "fix", type_source: "branch_commits", ticket: "DEMO-8" },
+    result: {
+      template: ".github/PULL_REQUEST_TEMPLATE/fix.md",
+      title: "fix(ui) [DEMO-8]: fix it",
+    },
+  });
+});
+
+it("prints static help outside a repository without reading config", () => {
+  writeFileSync(join(home, ".better-commits.json"), "invalid JSON");
+  const outcome = run(["--json", "--help"], home);
+  expect(outcome).toMatchObject({
+    status: 0,
+    stderr: "",
+    stdout: expect.stringContaining("better-pull-request [options]"),
+  });
+  expect(document(run(["--json", "--version"], home))).toMatchObject({
+    state: null,
+    result: null,
+    error_code: null,
+  });
+  rmSync(join(home, ".better-commits.json"));
+  expect(document(run(["--json", "--dry-run"], home), false).error_code).toBe(
+    "GIT_ERROR",
+  );
+});
+
+it("reports strict flag errors in JSON and only offers dry runs", () => {
+  expect(document(run(["--json", "--types=feat"]), false)).toMatchObject({
+    error_code: "INVALID_ARGUMENT",
+    error: expect.stringContaining("Unknown flag"),
+  });
+  expect(document(run(["--json"]), false).error).toContain(
+    "isn't available yet",
+  );
+});

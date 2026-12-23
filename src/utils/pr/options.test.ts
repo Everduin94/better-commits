@@ -1,0 +1,26 @@
+import { expect, it } from "vitest";
+import { parse_pr_options } from "./options";
+
+it.each([
+  [["positional"], /Unexpected argument/],
+  [["--typescript"], /Unknown flag/],
+  [["--type", "--json"], /Missing value/],
+  [["--type=feat", "--type", "fix"], /Duplicate flag/],
+  [["--help", "-h"], /Duplicate flag/],
+  [["--json=true"], /does not take a value/],
+  [["--interactive", "--json"], /Drop --interactive/],
+  [["--interactive", "--no-interactive"], /not both/],
+  [["--template=../pull_request_template.md"], /repo-relative/],
+  [["--template=/pull_request_template.md"], /repo-relative/],
+  [["--type=two words"], /--type/],
+  [["--title=one\ntwo"], /one line/],
+])("rejects invalid arguments %j", (args, message) => {
+  expect(parse_pr_options(args).error).toMatch(message);
+});
+
+it("recognizes aliases and does not mistake a value for --json", () => {
+  const parsed = parse_pr_options(["--title=--json", "-v", "-h"]);
+  expect(parsed.error).toBeUndefined();
+  expect([...parsed.flags]).toEqual(["version", "help"]);
+  expect(parsed.values.get("title")).toBe("--json");
+});

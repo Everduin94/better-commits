@@ -230,6 +230,17 @@ describe.each(["commit", "branch"] as const)("%s JSON startup", (command) => {
   });
 });
 
+it("better-commits accepts unknown pull_request config keys", async () => {
+  config({ pull_request: { future_key: "ignore" } });
+  stageFile();
+  expectDocument("commit", await run("commit", [...commitArgs, "--dry-run"]), {
+    ok: true,
+    dryRun: true,
+  });
+  const help = await run("commit", ["--help"]);
+  expect(help.stdout).toMatch(/ADDITIONAL COMMANDS[\s\S]*better-pull-request/);
+});
+
 describe.skipIf(process.platform === "win32")("JSON shell hooks", () => {
   it.each(["branch", "worktree"] as const)(
     "preserves the completed %s operation when its configured post-hook fails",

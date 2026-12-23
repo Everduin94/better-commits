@@ -37,6 +37,7 @@ export function anchor_path(cwd: string, path: string): string {
 
 export const locate_repo = Effect.fnUntraced(function* (
   invocation: RepoContext,
+  require_worktree = false,
 ) {
   const commands = yield* Commands;
   const output = yield* commands
@@ -50,6 +51,11 @@ export const locate_repo = Effect.fnUntraced(function* (
     const root = output.stdout.replace(/\n$/, "");
     if (root) return { ...invocation, cwd: root };
   }
+
+  if (require_worktree)
+    return yield* action_error(
+      `Could not find a Git worktree at ${invocation.cwd}: ${output?.stderr.trim() || "not a worktree"}`,
+    );
 
   // Bare repositories have no top-level worktree. Help and init also support
   // falling back to the invoking directory outside a repo.
