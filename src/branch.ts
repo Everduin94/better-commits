@@ -6,6 +6,7 @@ import { command_program } from "./cli/command";
 import { run_cli } from "./cli/run";
 import { build_branch_payload } from "./utils/json-payload";
 import { run_branch } from "./workflows/branch";
+import { discover_commit_handoff } from "./workflows/commit-handoff";
 
 const flags = parse_branch_runtime_flags(process.argv.slice(2));
 await run_cli(import.meta.url, (invocation) =>
@@ -14,5 +15,6 @@ await run_cli(import.meta.url, (invocation) =>
     help: format_branch_help,
     payload: build_branch_payload,
     run: run_branch,
+    handoff: discover_commit_handoff,
   }),
 );
