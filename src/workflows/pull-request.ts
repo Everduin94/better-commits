@@ -25,6 +25,7 @@ import {
 import { select_template } from "../utils/pr/selection";
 import {
   apply_field_flags,
+  field_values,
   parse_template,
   rerun_field_flags,
 } from "../utils/pr/template";
@@ -115,10 +116,8 @@ export const run_pull_request = Effect.fnUntraced(function* (
   );
   const missing = missing_fields.map(({ name }) => name);
   const ready = missing.length === 0;
-  state.values = Object.fromEntries(
-    fields.map(({ name, value }) => [name, value]),
-  );
-  const body = parsed.render(fields);
+  state.values = field_values(fields);
+  const body = parsed.render();
   const request = {
     title,
     head: state.head,

@@ -17,6 +17,15 @@ export function markdown_lines(source: string) {
     const raw = line.replace(/\r$/, "");
     const text = start === 0 ? raw.replace(/^\uFEFF/, " ") : raw;
     const inline: [number, number][] = [];
+    const code_line = {
+      raw,
+      visible: "",
+      start,
+      inline,
+      opaque: true,
+      comment: false,
+      comment_open: false,
+    };
     if (fence) {
       const prefix = quote_prefix(text, fence.quotes);
       const content = text.slice(prefix.end);
@@ -27,7 +36,7 @@ export function markdown_lines(source: string) {
         const closing = FENCE.exec(content.slice(fence.indent));
         if (closing?.[1].startsWith(fence.marker) && !closing[2].trim())
           fence = null;
-        return { raw, visible: "", start, inline };
+        return code_line;
       }
       fence = null;
     }
@@ -49,13 +58,14 @@ export function markdown_lines(source: string) {
       const opening = FENCE.exec(content.slice(base));
       if (opening && (opening[1][0] === "~" || !opening[2].includes("`"))) {
         fence = { marker: opening[1], quotes: quote_depth, indent: base };
-        return { raw, visible: "", start, inline };
+        return code_line;
       }
     }
 
     const markers = /`+|<!--/g;
     let cursor = 0;
     let visible = "";
+    let comment = in_comment;
     while (cursor < text.length) {
       if (in_comment) {
         const close = text.indexOf("-->", cursor);
@@ -82,6 +92,7 @@ export function markdown_lines(source: string) {
           if (marker === "<!--") {
             visible += " ".repeat(marker.length);
             in_comment = true;
+            comment = true;
             continue;
           }
           const end = closing_backticks(source, start + cursor, marker.length);
@@ -94,7 +105,15 @@ export function markdown_lines(source: string) {
         visible += marker;
       }
     }
-    return { raw, visible, start, inline };
+    return {
+      raw,
+      visible,
+      start,
+      inline,
+      opaque: false,
+      comment,
+      comment_open: in_comment,
+    };
   });
 }
 

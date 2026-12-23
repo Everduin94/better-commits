@@ -27,14 +27,14 @@ type ValueFlag = (typeof VALUE_FLAGS)[number];
 export type PrOptions = {
   flags: ReadonlySet<BooleanFlag>;
   values: ReadonlyMap<ValueFlag, string>;
-  fields: ReadonlyMap<string, string>;
+  fields: ReadonlyMap<string, readonly string[]>;
   error?: string;
 };
 
 export function parse_pr_options(argv: readonly string[]): PrOptions {
   const flags = new Set<BooleanFlag>();
   const values = new Map<ValueFlag, string>();
-  const fields = new Map<string, string>();
+  const fields = new Map<string, string[]>();
   let error: string | undefined;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -53,7 +53,9 @@ export function parse_pr_options(argv: readonly string[]): PrOptions {
       continue;
     }
     const key = VALUE_FLAGS.find((flag) => flag === name);
-    const dynamic = /^var-[a-z][a-z0-9-]*$/.test(name);
+    const dynamic = /^(?:var-[a-z]|(?:section|check)-[a-z0-9])[a-z0-9-]*$/.test(
+      name,
+    );
     if (!key && !dynamic) {
       error ??= `Unknown flag --${name}. See --help.`;
       continue;
@@ -74,8 +76,11 @@ export function parse_pr_options(argv: readonly string[]): PrOptions {
       values.set(key, value);
     } else {
       const flag = `--${name}`;
-      if (fields.has(flag)) error ??= `Duplicate flag ${flag}`;
-      fields.set(flag, value);
+      const previous = fields.get(flag) ?? [];
+      if (previous.length && !name.startsWith("check-"))
+        error ??= `Duplicate flag ${flag}`;
+      previous.push(value);
+      fields.set(flag, previous);
     }
   }
 

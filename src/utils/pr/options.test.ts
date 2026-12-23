@@ -20,6 +20,7 @@ it.each([
   [["--var-why", "--dry-run"], /Missing value/],
   [["--var-why=foo", "--var-why=bar"], /Duplicate flag/],
   [["--help", "--var-why=foo"], /describe/],
+  [["--section-summary=foo", "--section-summary=bar"], /Duplicate flag/],
 ])("rejects invalid arguments %j", (args, message) => {
   expect(parse_pr_options(args).error).toMatch(message);
 });
@@ -36,10 +37,16 @@ it("defers template flags, including an explicitly blank value", () => {
     "--var-optional=",
     "--var-how-tested",
     "in CI",
+    "--check-verification=Browser",
+    "--check-verification",
+    "Unit tests",
+    "--section-1-example=some text",
   ]);
   expect(parsed.error).toBeUndefined();
   expect([...parsed.fields]).toEqual([
-    ["--var-optional", ""],
-    ["--var-how-tested", "in CI"],
+    ["--var-optional", [""]],
+    ["--var-how-tested", ["in CI"]],
+    ["--check-verification", ["Browser", "Unit tests"]],
+    ["--section-1-example", ["some text"]],
   ]);
 });

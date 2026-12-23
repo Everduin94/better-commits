@@ -6,6 +6,8 @@ const definitions = {
   "--dry-run": "Show the local plan without calling gh",
   "--describe": "List templates and fields (also --json)",
   "--var-NAME VALUE": "Fill a field in the selected template; see --describe",
+  "--section-NAME TEXT": "Fill a section with comment-only guidance",
+  "--check-NAME LABEL": "Select an exact label (repeatable; = clears)",
   "--type TYPE": "Override the inferred type",
   "--template PATH": "Use a discovered repo-relative template path",
   "--title TITLE": "Override the inferred PR title",
@@ -64,7 +66,17 @@ export function format_pr_fields(result: PrResult): string {
   const fields = result.fields.map((field) => {
     const value =
       field.value === null ? "" : ` = ${JSON.stringify(field.value)}`;
-    return `  ${field.flag ?? field.name} (${field.flag === null ? "read-only" : field.required ? "required" : "optional"})${value}`;
+    const help =
+      field.flag === null
+        ? "read-only"
+        : field.required
+          ? "required"
+          : "optional";
+    const choices =
+      field.kind === "multiselect"
+        ? `\n    Labels: ${field.choices.map((choice) => JSON.stringify(choice)).join(", ")}`
+        : "";
+    return `  ${field.flag ?? field.name} (${help})${value}${choices}`;
   });
   return display_text(
     [

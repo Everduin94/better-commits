@@ -3,7 +3,7 @@ import { beforeEach, expect, it } from "vitest";
 import { pull_request_program } from "../cli/pull-request-command";
 import { Cancelled, PromptError } from "../services/terminal";
 import { fake_services, git_output, repo } from "../test/fake-services";
-import { optional_message } from "../utils/messages";
+import { optional_message, space_to_select_message } from "../utils/messages";
 import { parse_pr_options } from "../utils/pr/options";
 
 const invocation = {
@@ -401,6 +401,172 @@ it("preserves prompted and flagged answers when gh returns no usable URL", async
     expect.stringContaining("without a PR URL"),
   );
   expect(fake.create_pr).toHaveBeenCalledOnce();
+});
+
+it("prompts for structural fields in order with existing checklist values selected", async () => {
+  default_template(
+    "## Context\n\n<!-- Guidance -->\n\n## Verified\n- [x] Browser\n- [ ] Unit tests\n\n{{extra?}}\n",
+  );
+  fake.terminal.can_prompt.mockReturnValue(true);
+  fake.terminal.text
+    .mockReturnValueOnce(Effect.succeed("Context goes here"))
+    .mockReturnValueOnce(Effect.succeed(""));
+  fake.terminal.multiselect.mockReturnValue(
+    Effect.succeed(["Browser", "Unit tests"]),
+  );
+  fake.create_pr.mockReturnValue(Effect.succeed(git_output(0, fake_url)));
+  expect(await run("--title=Given")).toEqual({ exit_code: 0 });
+  expect(fake.terminal.text.mock.calls.map(([props]) => props.message)).toEqual(
+    [optional_message("Context"), optional_message("Extra")],
+  );
+  expect(fake.terminal.text.mock.calls[0][0].initialValue).toBe("Commit body");
+  expect(fake.terminal.multiselect).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      message: space_to_select_message(optional_message("Verified")),
+      initialValues: ["Browser"],
+      required: false,
+    }),
+    undefined,
+  );
+  const [first, second] = fake.terminal.text.mock.invocationCallOrder;
+  expect(fake.terminal.multiselect.mock.invocationCallOrder[0]).toBeGreaterThan(
+    first,
+  );
+  expect(fake.terminal.multiselect.mock.invocationCallOrder[0]).toBeLessThan(
+    second,
+  );
+  expect(fake.create_pr).toHaveBeenCalledWith(
+    repo.cwd,
+    expect.any(Array),
+    "## Context\n\n<!-- Guidance -->\n\nContext goes here\n\n## Verified\n- [x] Browser\n- [x] Unit tests\n\n\n",
+  );
+});
+
+it("uses the ad hoc or piped commit body as the first section and describes the default", async () => {
+  default_template(
+    "## Context\n\n<!-- Guidance -->\n\n## Why\n\n<!-- More guidance -->\n",
+  );
+  const described = await run("--json", "--describe");
+  expect(described).toMatchObject({
+    stdout: {
+      result: {
+        fields: [
+          { flag: "--section-context", value: "Commit body", source: "body" },
+          { flag: "--section-why", value: null },
+        ],
+      },
+    },
+  });
+  expect(await run("--json", "--dry-run")).toMatchObject({
+    stdout: {
+      result: {
+        body: expect.stringContaining(
+          "<!-- Guidance -->\n\nCommit body\n\n## Why",
+        ),
+      },
+    },
+  });
+  fake.read_stdin.mockReturnValue(
+    Effect.succeed(
+      JSON.stringify({
+        schema_version: 1,
+        version: "1",
+        tool: "better-commits",
+        command: "commit",
+        ok: true,
+        dry_run: false,
+        error: null,
+        state: {},
+        result: {
+          branch: "feat/topic",
+          committed: true,
+          sha,
+          message: "fix: actual\n\nPiped body",
+          planned_message: "fix: actual\n\nPiped body",
+        },
+      }),
+    ),
+  );
+  expect(await run("--json", "--dry-run")).toMatchObject({
+    stdout: {
+      state: { input: "better-commits" },
+      result: {
+        body: expect.stringContaining(
+          "<!-- Guidance -->\n\nPiped body\n\n## Why",
+        ),
+      },
+    },
+  });
+  expect(await run("--json", "--dry-run", "--section-context=")).toMatchObject({
+    stdout: {
+      result: {
+        body: "## Context\n\n<!-- Guidance -->\n\n## Why\n\n<!-- More guidance -->\n",
+      },
+    },
+  });
+  expect(fake.create_pr).not.toHaveBeenCalled();
+});
+
+it("skips duplicate labels without losing earlier answers and prints the structural rerun flags", async () => {
+  default_template(
+    "## Context\n\n<!-- Guidance -->\n\n## Risk\n- [x] Same\n- [ ] SAME\n\n## Verified\n- [ ] Browser\n- [ ] Unit tests\n",
+  );
+  fake.terminal.can_prompt.mockReturnValue(true);
+  fake.terminal.text.mockReturnValue(Effect.succeed("It's $HOME"));
+  fake.terminal.multiselect.mockReturnValue(
+    Effect.succeed(["Browser", "Unit tests"]),
+  );
+  fake.create_pr.mockReturnValue(
+    Effect.succeed(git_output(1, "", "head missing")),
+  );
+  expect(await run("--title=Given")).toEqual({ exit_code: 1 });
+  expect(fake.terminal.multiselect).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      message: space_to_select_message(optional_message("Verified")),
+    }),
+    undefined,
+  );
+  expect(fake.terminal.log).toHaveBeenCalledWith(
+    "warn",
+    expect.stringContaining("duplicate checklist labels"),
+  );
+  expect(fake.create_pr).toHaveBeenCalledExactlyOnceWith(
+    repo.cwd,
+    expect.any(Array),
+    expect.stringContaining(
+      "It's $HOME\n\n## Risk\n- [x] Same\n- [ ] SAME\n\n## Verified\n- [x] Browser\n- [x] Unit tests",
+    ),
+  );
+  expect(fake.terminal.diagnostic).toHaveBeenCalledWith(
+    expect.stringContaining(
+      String.raw`--section-context='It'\''s $HOME' --check-verified='Browser' --check-verified='Unit tests'`,
+    ),
+  );
+});
+
+it("shows colliding structural fields in describe and blocks their ambiguous flags before create", async () => {
+  default_template(
+    "## Verified\n- [ ] Browser\n\n## Verified!\n- [ ] Unit tests\n",
+  );
+  expect(await run("--describe", "--json")).toMatchObject({
+    exit_code: 0,
+    stdout: {
+      result: {
+        fields: [
+          { flag: "--check-verified", choices: ["Browser"] },
+          { flag: "--check-verified", choices: ["Unit tests"] },
+        ],
+      },
+    },
+  });
+  expect(await run("--json", "--check-verified=Browser")).toMatchObject({
+    exit_code: 1,
+    stdout: {
+      error_code: "INVALID_ARGUMENT",
+      error: expect.stringContaining("Ambiguous flag --check-verified"),
+    },
+  });
+  expect(fake.create_pr).not.toHaveBeenCalled();
 });
 
 it.each(["template", "title", "field"])(

@@ -465,6 +465,9 @@ For example, `feat.md`:
 
 - On a terminal, edit the suggested title and fill in the fields. Flags skip their prompts. You can pick another template if routing falls back and you didn't pass field flags. If `gh` fails, the CLI prints a command with your answers so you can review them again.
 
+- Existing templates can stay as they are. Without a `{{body}}` token, the commit body fills the first section with only guidance comments. `--section-<slug>` overrides it; `--section-<slug>=` leaves it blank. A field like `- **Ticket:** DEMO-???` fills in when the project key matches.
+- Use `--check-<slug> "Exact label"` once per selected item, or `--check-<slug>=` to clear a checklist. Use `--describe` for the flags and labels. Slugs come from the heading or bold label: lowercase words joined with `-`.
+
 ## 💡 Tips & Tricks
 
 ### Building / Versioning
