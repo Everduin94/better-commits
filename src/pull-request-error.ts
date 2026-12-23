@@ -6,6 +6,7 @@ export class PullRequestError extends Schema.TaggedError<
 >()("PullRequestError", {
   code: Schema.Literals([
     "INVALID_ARGUMENT",
+    "INPUT_INVALID",
     "CONFIG_INVALID",
     "TEMPLATE_INVALID",
     "MISSING_VARIABLES",

@@ -2,7 +2,9 @@ import { Effect } from "effect";
 import { error_message } from "../errors";
 import type { Invocation } from "../model";
 import { pr_error, type PullRequestError } from "../pull-request-error";
+import { PrInput } from "../services/pr-input";
 import { Terminal } from "../services/terminal";
+import { parse_pr_input } from "../utils/pr/commit-input";
 import { display_text, PR_HELP } from "../utils/pr/help";
 import type { PrOptions } from "../utils/pr/options";
 import { build_pr_payload } from "../utils/pr/output";
@@ -55,6 +57,23 @@ export const pull_request_program = Effect.fnUntraced(function* (
     );
 
   return yield* Effect.gen(function* () {
+    const stdin = yield* PrInput;
+    const text = describe || flags.has("no-stdin") ? null : yield* stdin.read;
+    const empty = text !== null && !text.trim();
+    if (empty && !dry_run)
+      return yield* pr_error(
+        "INPUT_INVALID",
+        "Stdin is empty. Use --no-stdin for an ad hoc pull request.",
+      );
+    const parsed =
+      text !== null && !empty ? parse_pr_input(text, dry_run) : null;
+    if (parsed && "error" in parsed)
+      return yield* pr_error("INPUT_INVALID", parsed.error);
+    const warnings = empty
+      ? [
+          "Stdin is empty; planning an ad hoc pull request. Use --no-stdin to skip reading it.",
+        ]
+      : [];
     const cwd = yield* invocation.cwd;
     const { repo, config } = yield* read_setup(
       { cwd, git_options: [], local_only: true },
@@ -62,11 +81,14 @@ export const pull_request_program = Effect.fnUntraced(function* (
       true,
     );
     if (interactive) yield* terminal.banner(" better-pull-request ");
-    const outcome = yield* run_pull_request(repo, config, options, {
-      json,
-      interactive,
-      dry_run,
-    });
+    const outcome = yield* run_pull_request(
+      repo,
+      config,
+      options,
+      { json, interactive, dry_run },
+      parsed?.input,
+      warnings,
+    );
     if (json)
       return {
         exit_code: outcome.error ? 1 : 0,

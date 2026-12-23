@@ -3,6 +3,7 @@ import { git_status_message } from "../git";
 import type { ConfigData, RepoContext } from "../model";
 import { pr_error } from "../pull-request-error";
 import { Commands } from "../services/commands";
+import { binding_issue, type CommitInput } from "../utils/pr/commit-input";
 import { parse_subject } from "../utils/pr/commit-message";
 import { resolve_pr_context } from "../utils/pr/context";
 import type { PrOptions } from "../utils/pr/options";
@@ -156,6 +157,7 @@ export const pr_context = Effect.fnUntraced(function* (
   repo: RepoContext,
   config: ConfigData,
   options: PrOptions,
+  input: CommitInput | undefined,
 ) {
   const head_flag = options.values.get("head");
   const head =
@@ -180,6 +182,10 @@ export const pr_context = Effect.fnUntraced(function* (
     yield* check_branch(repo, base, base_flag ? "--base" : "gh-merge-base");
 
   const sha = yield* ref_sha(repo, `refs/heads/${branch}`);
+  if (input) {
+    const issue = binding_issue(input, branch, sha);
+    if (issue) return yield* pr_error("INPUT_INVALID", issue);
+  }
   const comparison = yield* compare_ref(repo, base);
   const incomplete =
     sha &&
@@ -190,47 +196,54 @@ export const pr_context = Effect.fnUntraced(function* (
       ? yield* read_range(repo, comparison.sha, sha, config.check_ticket)
       : null;
   const warnings: string[] = [];
+  const message_label = input ? "the piped commit" : "the head commit";
   if (!sha) warnings.push(`No local commit for ${branch}.`);
   else if (!comparison)
     warnings.push(
       base
-        ? `No local compare ref for ${base}; using the head commit.`
-        : "No local compare ref; using the head commit.",
+        ? `No local compare ref for ${base}; using ${message_label}.`
+        : `No local compare ref; using ${message_label}.`,
     );
   else if (incomplete)
     warnings.push(
-      `Shallow history doesn't reach ${comparison.ref}; using the head commit.`,
+      `Shallow history doesn't reach ${comparison.ref}; using ${message_label}.`,
     );
   else if (range?.count === null)
     warnings.push(
-      `More than 100 commits since ${comparison.ref}; using the head commit.`,
+      `More than 100 commits since ${comparison.ref}; using ${message_label}.`,
     );
 
   const representative = range?.sha || sha;
-  const message = representative
-    ? yield* git_text(repo, [
-        "show",
-        "--no-patch",
-        "--no-show-signature",
-        "--no-notes",
-        "--no-color",
-        "--encoding=UTF-8",
-        "--format=format:%B",
-        representative,
-        "--",
-      ])
-    : "";
-  return resolve_pr_context(config, options, {
-    branch,
-    head,
-    head_sha: sha || null,
-    base: base || null,
-    compare: comparison && {
-      ...comparison,
-      commit_count: range?.count ?? null,
+  const message =
+    !input && representative
+      ? yield* git_text(repo, [
+          "show",
+          "--no-patch",
+          "--no-show-signature",
+          "--no-notes",
+          "--no-color",
+          "--encoding=UTF-8",
+          "--format=format:%B",
+          representative,
+          "--",
+        ])
+      : "";
+  return resolve_pr_context(
+    config,
+    options,
+    {
+      branch,
+      head,
+      head_sha: sha || null,
+      base: base || null,
+      compare: comparison && {
+        ...comparison,
+        commit_count: range?.count ?? null,
+      },
+      message,
+      message_source: range?.sha ? "branch_commits" : "head_commit",
+      warnings,
     },
-    message,
-    message_source: range?.sha ? "branch_commits" : "head_commit",
-    warnings,
-  });
+    input,
+  );
 });

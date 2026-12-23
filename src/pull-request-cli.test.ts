@@ -1,12 +1,15 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  closeSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
+  truncateSync,
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
@@ -88,12 +91,25 @@ function commit(subject: string, ...args: string[]) {
   return git("commit", "--quiet", "--allow-empty", "-m", subject, ...args);
 }
 
-function run(args: string[], directory = cwd) {
+function run(
+  args: string[],
+  directory = cwd,
+  input?: string | Buffer | number,
+) {
   const outcome = spawnSync(process.execPath, ["--import", tsx, cli, ...args], {
     cwd: directory,
     env,
     encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: [
+      typeof input === "number"
+        ? input
+        : input === undefined
+          ? "ignore"
+          : "pipe",
+      "pipe",
+      "pipe",
+    ],
+    input: typeof input === "number" ? undefined : input,
     timeout: 10_000,
   });
   if (outcome.error) throw outcome.error;
@@ -676,4 +692,171 @@ it.skipIf(process.platform === "win32").each([
     expect(payload.error).toContain("Push the head branch first");
     expect(payload.error).not.toContain("git push");
   }
+});
+
+it.skipIf(process.platform === "win32")(
+  "takes the persisted subject and body from a real better-commits document and binds it to head",
+  () => {
+    templates();
+    git("checkout", "-qb", "feat/topic");
+    commit("feat: branch start");
+    writeFileSync(
+      join(cwd, ".github/PULL_REQUEST_TEMPLATE/docs.md"),
+      "{{ticket}} {{scope}} {{description}}\n{{body}}\n{{closes}}\n",
+    );
+    const hooks = join(cwd, ".git/hooks");
+    mkdirSync(hooks, { recursive: true });
+    writeFileSync(
+      join(hooks, "commit-msg"),
+      "#!/bin/sh\nprintf 'docs(lib)!: DEMO-77 rewritten by hook\\n\\nSaved body\\n\\nHooked: yes\\n' > \"$1\"\n",
+      { mode: 0o755 },
+    );
+    writeFileSync(join(cwd, ".better-commits.jsonc"), "{}");
+    writeFileSync(join(cwd, "parser.txt"), "changes\n");
+    git("add", "parser.txt");
+    const producer = fileURLToPath(new URL("./index.ts", import.meta.url));
+    const input = execFileSync(
+      process.execPath,
+      [
+        "--import",
+        tsx,
+        producer,
+        "--json",
+        "--type=feat",
+        "--scope=app",
+        "--ticket=DEMO-9",
+        "--title=intended title",
+        "--body=Planned body",
+        "--closes",
+      ],
+      { cwd, env, encoding: "utf8", stdio: "pipe" },
+    );
+    expect(JSON.parse(input)).toMatchObject({
+      state: { type: "feat" },
+      result: { branch: "feat/topic", sha: git("rev-parse", "HEAD") },
+    });
+    expect(document(run(["--json", "--dry-run"], cwd, input))).toMatchObject({
+      state: { type: "docs", type_source: "stdin", input: "better-commits" },
+      result: {
+        title: "docs(lib)!: DEMO-77 rewritten by hook",
+        template: ".github/PULL_REQUEST_TEMPLATE/docs.md",
+        body: "DEMO-77 lib rewritten by hook\nSaved body\n\nHooked: yes\nCloses:\n",
+      },
+    });
+    expect(run([], cwd, input)).toMatchObject({
+      status: 1,
+      stdout: "",
+      stderr: expect.stringContaining("needs a terminal"),
+    });
+    git("checkout", "-qb", "docs/foreign");
+    expect(document(run(["--json"], cwd, input), false)).toMatchObject({
+      error_code: "INPUT_INVALID",
+      error: expect.stringContaining("not docs/foreign"),
+    });
+    git("checkout", "-q", "feat/topic");
+    commit("fix: later");
+    expect(document(run(["--json"], cwd, input), false)).toMatchObject({
+      error_code: "INPUT_INVALID",
+      error: expect.stringContaining("SHA"),
+    });
+    expect(existsSync(gh_log)).toBe(false);
+  },
+);
+
+it("rejects empty pipes and redirected files on create but plans with a warning", () => {
+  // A failed upstream process can close the pipe without writing anything.
+  expect(document(run(["--json"], cwd, ""), false)).toMatchObject({
+    error_code: "INPUT_INVALID",
+    error: expect.stringContaining("--no-stdin"),
+  });
+  const path = join(root, "input.json");
+  writeFileSync(path, "");
+  const fd = openSync(path, "r");
+  try {
+    expect(document(run(["--json"], cwd, fd), false).error_code).toBe(
+      "INPUT_INVALID",
+    );
+  } finally {
+    closeSync(fd);
+  }
+  expect(document(run(["--json", "--dry-run"], cwd, " "))).toMatchObject({
+    state: { input: null },
+    result: { warnings: [expect.stringContaining("Stdin is empty")] },
+  });
+  expect(
+    document(run(["--json", "--dry-run", "--no-stdin"], cwd, "garbage")),
+  ).toMatchObject({ state: { input: null }, result: { warnings: [] } });
+  expect(existsSync(gh_log)).toBe(false);
+});
+
+it.skipIf(process.platform === "win32")(
+  "accepts /dev/null as ad hoc but refuses /dev/zero before calling fake gh",
+  () => {
+    const from_device = (path: string) => {
+      const fd = openSync(path, "r");
+      try {
+        return run(["--json"], cwd, fd);
+      } finally {
+        closeSync(fd);
+      }
+    };
+    expect(document(from_device("/dev/zero"), false)).toMatchObject({
+      error_code: "INPUT_INVALID",
+      error: expect.stringContaining("--no-stdin"),
+    });
+    expect(existsSync(gh_log)).toBe(false);
+    expect(document(from_device("/dev/null"))).toMatchObject({
+      state: { input: null },
+      result: { created: true },
+    });
+    expect(readFileSync(gh_log, "utf8").trim().split("\n")).toHaveLength(1);
+  },
+);
+
+it("bounds redirected input at 16 MiB, allowing a real envelope's escaped captures", () => {
+  const path = join(root, "input.json");
+  const capture = "\0".repeat(1024 * 1024);
+  writeFileSync(
+    path,
+    JSON.stringify({
+      schema_version: 1,
+      version: "1.2.3",
+      tool: "better-commits",
+      command: "commit",
+      dry_run: false,
+      ok: true,
+      error: null,
+      state: {},
+      result: {
+        branch: "main",
+        sha: git("rev-parse", "HEAD"),
+        committed: true,
+        message: "feat: actual",
+        planned_message: "feat: actual",
+        output: capture,
+        stderr: capture,
+      },
+    }),
+  );
+  const from_file = () => {
+    const fd = openSync(path, "r");
+    try {
+      return run(["--json", "--dry-run"], cwd, fd);
+    } finally {
+      closeSync(fd);
+    }
+  };
+  expect(document(from_file()).state?.input).toBe("better-commits");
+  truncateSync(path, 16 * 1024 * 1024 + 1);
+  expect(document(from_file(), false)).toMatchObject({
+    error_code: "INPUT_INVALID",
+    error: expect.stringContaining("16 MiB"),
+  });
+  expect(
+    document(run(["--json", "--dry-run"], cwd, Buffer.from([255])), false),
+  ).toMatchObject({
+    error_code: "INPUT_INVALID",
+    error: expect.stringContaining("UTF-8"),
+  });
+  expect(existsSync(gh_log)).toBe(false);
 });

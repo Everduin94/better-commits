@@ -14,6 +14,7 @@ const definitions = {
   "--repo [HOST/]OWNER/REPO": "Set the GitHub repository",
   "--draft / --no-draft": "Override the configured draft setting",
   "--json": "Output one JSON document; implies --no-interactive",
+  "--no-stdin": "Ignore redirected or piped commit JSON",
   "--no-interactive": "Create without prompting",
   "--interactive": "Use prompts on a terminal (default)",
   "-h, --help": "Show this help",
@@ -26,6 +27,8 @@ Create a GitHub pull request using the template for your commit type.
 Preview with --json --dry-run. Push the head branch yourself before creating.
 
 ${to_definition_lines(definitions)}
+
+  better-commits --json ... | better-pull-request --json --dry-run
 `;
 
 export function format_pr_inference(

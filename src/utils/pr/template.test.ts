@@ -16,6 +16,12 @@ const builtins: Builtins = {
   description: field_answer("new parser", "branch_commits"),
   subject: field_answer("feat: new parser", "branch_commits"),
   body: field_answer(null, null),
+  closes: field_answer(null, null),
+  breaking_title: field_answer(null, null),
+  breaking_body: field_answer(null, null),
+  deprecates_title: field_answer(null, null),
+  deprecates_body: field_answer(null, null),
+  custom_footer: field_answer(null, null),
 };
 
 it("declares one field per snake_case name and inserts raw values once", () => {
