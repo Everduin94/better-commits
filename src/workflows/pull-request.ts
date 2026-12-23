@@ -1,5 +1,10 @@
 import { Effect } from "effect";
 import type { ConfigData, RepoContext, RunMode } from "../model";
+import {
+  prompt_pr_fields,
+  prompt_pr_title,
+  select_pr_template,
+} from "../prompts/pr-fields";
 import { pr_error } from "../pull-request-error";
 import { Files } from "../services/files";
 import { GitHub } from "../services/github";
@@ -18,7 +23,11 @@ import {
   format_pr_rerun,
 } from "../utils/pr/request";
 import { select_template } from "../utils/pr/selection";
-import { apply_field_flags, parse_template } from "../utils/pr/template";
+import {
+  apply_field_flags,
+  parse_template,
+  rerun_field_flags,
+} from "../utils/pr/template";
 import { with_result } from "./outcome";
 import { pr_context, remote_branch_warning } from "./pr-context";
 import { discover_pr_templates } from "./pr-templates";
@@ -31,26 +40,42 @@ export const run_pull_request = Effect.fnUntraced(function* (
   input: CommitInput | undefined,
   initial_warnings: string[],
 ) {
-  const { state, title, builtins, warnings } = yield* pr_context(
-    repo,
-    config,
-    options,
-    input,
-  );
+  const {
+    state,
+    title: suggested_title,
+    builtins,
+    warnings,
+  } = yield* pr_context(repo, config, options, input);
   warnings.unshift(...initial_warnings);
   if (mode.interactive) {
     const warning = yield* remote_branch_warning(repo, state.head);
     if (warning) warnings.push(warning);
   }
   const templates = yield* discover_pr_templates(repo.cwd);
-  const selected = select_template(
+  const preferred = select_template(
     templates,
     state.type,
     config.pull_request.templates,
     options.values.get("template"),
   );
-  if ("error" in selected)
-    return yield* pr_error("TEMPLATE_INVALID", selected.error);
+  if ("error" in preferred)
+    return yield* pr_error("TEMPLATE_INVALID", preferred.error);
+  const terminal = yield* Terminal;
+  const describe = options.flags.has("describe");
+  const paths = templates.map(({ path }) => path);
+  const can_pick =
+    mode.interactive &&
+    (preferred.source === "default" || preferred.source === "none") &&
+    paths.length > 1 &&
+    !options.fields.size;
+  if (can_pick)
+    yield* terminal.log(
+      "info",
+      format_pr_inference(state, preferred, warnings),
+    );
+  const selected = can_pick
+    ? yield* select_pr_template(paths, preferred)
+    : preferred;
   const files = yield* Files;
   const template =
     selected.path === null
@@ -72,9 +97,19 @@ export const run_pull_request = Effect.fnUntraced(function* (
       `${selected.path ?? "Built-in template"}: ${parsed.error}`,
     );
   warnings.push(...parsed.warnings);
+  if (can_pick) {
+    for (const warning of parsed.warnings)
+      yield* terminal.log("warn", display_text(warning));
+  } else if (!describe)
+    yield* terminal.log("info", format_pr_inference(state, selected, warnings));
   const fields = parsed.fields;
   const issue = apply_field_flags(fields, options.fields);
   if (issue) return yield* pr_error("INVALID_ARGUMENT", issue);
+  const title =
+    mode.interactive && !options.values.has("title")
+      ? yield* prompt_pr_title(suggested_title)
+      : suggested_title;
+  if (mode.interactive) yield* prompt_pr_fields(fields);
   const missing_fields = fields.filter(
     (field) => field.required && !field.value?.trim(),
   );
@@ -83,7 +118,6 @@ export const run_pull_request = Effect.fnUntraced(function* (
   state.values = Object.fromEntries(
     fields.map(({ name, value }) => [name, value]),
   );
-  const describe = options.flags.has("describe");
   const body = parsed.render(fields);
   const request = {
     title,
@@ -111,9 +145,8 @@ export const run_pull_request = Effect.fnUntraced(function* (
     url: null,
     number: null,
   };
-  const terminal = yield* Terminal;
   if (describe) {
-    result.templates = templates.map(({ path }) => path);
+    result.templates = paths;
     if (!mode.json) {
       yield* terminal.note(format_pr_fields(result), "PR template fields");
       for (const warning of warnings)
@@ -121,7 +154,6 @@ export const run_pull_request = Effect.fnUntraced(function* (
     }
     return { state, result };
   }
-  yield* terminal.log("info", format_pr_inference(state, selected, warnings));
   if (mode.interactive || (mode.dry_run && !mode.json))
     yield* terminal.note(
       format_pr_preview(request, selected.path, body),
@@ -154,7 +186,7 @@ export const run_pull_request = Effect.fnUntraced(function* (
       request,
       state.type,
       selected.path,
-      options.fields,
+      rerun_field_flags(fields),
     );
     yield* terminal.diagnostic(
       `\nTo rerun after checking GitHub:\n${display_text(rerun)}\n`,

@@ -19,7 +19,7 @@ type Template = {
 
 export type TemplateSelection = {
   path: string | null;
-  source: "flag" | "config" | "type" | "alias" | "default" | "none";
+  source: "flag" | "config" | "type" | "alias" | "default" | "none" | "prompt";
 };
 
 export function is_template_path(path: string) {
@@ -115,6 +115,8 @@ export function template_reason(
       return `No template (${fallback}, no default template)`;
     case "flag":
       return `Template ${selection.path} (--template)`;
+    case "prompt":
+      return `Template ${selection.path} (selected)`;
     case "config":
       return `Template ${selection.path} (configured for ${type})`;
     case "alias":
