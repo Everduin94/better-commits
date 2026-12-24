@@ -86,6 +86,7 @@ describe("commit JSON result", () => {
     expect(outcome.result).toMatchObject({
       committed: false,
       planned_message: planned,
+      preview: { theme: "default", ansi: expect.stringContaining("\u001b[") },
       git_argv: expect.arrayContaining(["--dry-run", "--porcelain"]),
     });
     expect(fake.git.mock.calls.map(([, args]) => args[0])).not.toContain(
@@ -178,6 +179,16 @@ describe("commit human path", () => {
     expect(fake.terminal.note).not.toHaveBeenCalled();
     expect(fake.terminal.confirm).not.toHaveBeenCalled();
     expect(fake.cache.clear).not.toHaveBeenCalled();
+  });
+
+  it("leaves the JSON preview out of human mode", async () => {
+    const outcome = await fake.run(
+      run_commit(parse(Config, minimal), input, repo, {
+        ...human,
+        interactive: true,
+      }),
+    );
+    expect(outcome.result?.preview).toBeNull();
   });
 
   it("does not mutate or clear the cache after a cancelled confirmation", async () => {

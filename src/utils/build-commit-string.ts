@@ -1,11 +1,12 @@
-import color from "picocolors";
 import { InferOutput } from "valibot";
 import { CommitState, Config } from "../valibot-state";
+import { PLAIN_STYLE, type CommitStyle } from "./preview/style";
 
 type BuildCommitStringInput = {
   commit_state: InferOutput<typeof CommitState>;
   config: InferOutput<typeof Config>;
-  colorize?: boolean;
+  /** Paints each part. The default, plain, is the message Git gets. */
+  style?: CommitStyle;
   escape_quotes?: boolean;
   include_trailer?: boolean;
 };
@@ -13,22 +14,17 @@ type BuildCommitStringInput = {
 export function build_commit_string({
   commit_state,
   config,
-  colorize = false,
+  style = PLAIN_STYLE,
   escape_quotes = false,
   include_trailer = false,
 }: BuildCommitStringInput): string {
   let commit_string = "";
   if (commit_state.type) {
-    commit_string += colorize
-      ? color.blue(commit_state.type)
-      : commit_state.type;
+    commit_string += style.type(commit_state.type);
   }
 
   if (commit_state.scope) {
-    const scope = colorize
-      ? color.cyan(commit_state.scope)
-      : commit_state.scope;
-    commit_string += `(${scope})`;
+    commit_string += `(${style.scope(commit_state.scope)})`;
   }
 
   let title_ticket = commit_state.ticket;
@@ -41,7 +37,7 @@ export function build_commit_string({
 
   const position_beginning = config.check_ticket.title_position === "beginning";
   if (title_ticket && config.check_ticket.add_to_title && position_beginning) {
-    commit_string = `${colorize ? color.magenta(title_ticket) : title_ticket} ${commit_string}`;
+    commit_string = `${style.ticket(title_ticket)} ${commit_string}`;
   }
 
   const position_before_colon =
@@ -55,16 +51,14 @@ export function build_commit_string({
       commit_state.scope || (commit_state.type && !config.check_ticket.surround)
         ? " "
         : "";
-    commit_string += colorize
-      ? color.magenta(spacing + title_ticket)
-      : spacing + title_ticket;
+    commit_string += style.ticket(spacing + title_ticket);
   }
 
   if (
     commit_state.breaking_title &&
     config.breaking_change.add_exclamation_to_title
   ) {
-    commit_string += colorize ? color.red("!") : "!";
+    commit_string += style.bang("!");
   }
 
   if (
@@ -78,20 +72,15 @@ export function build_commit_string({
   const position_start = config.check_ticket.title_position === "start";
   const position_end = config.check_ticket.title_position === "end";
   if (title_ticket && config.check_ticket.add_to_title && position_start) {
-    commit_string += colorize
-      ? color.magenta(title_ticket) + " "
-      : title_ticket + " ";
+    commit_string += style.ticket(title_ticket) + " ";
   }
 
   if (commit_state.title) {
-    commit_string += colorize
-      ? color.reset(commit_state.title)
-      : commit_state.title;
+    commit_string += style.title(commit_state.title);
   }
 
   if (title_ticket && config.check_ticket.add_to_title && position_end) {
-    commit_string +=
-      " " + (colorize ? color.magenta(title_ticket) : title_ticket);
+    commit_string += " " + style.ticket(title_ticket);
   }
 
   if (commit_state.body) {
@@ -99,60 +88,44 @@ export function build_commit_string({
     if (config.commit_body.split_by_period) {
       body = body.replace(/\.\s+/g, ".\n");
     }
-    const temp = body.split("\\n");
-    const res = temp
-      .map((value) => (colorize ? color.reset(value.trim()) : value.trim()))
+    const res = body
+      .split("\\n")
+      .map((value) => style.body(value.trim()))
       .join("\n");
 
     commit_string += `\n\n${res}`;
   }
 
   if (commit_state.breaking_title) {
-    const title = colorize
-      ? color.red(`BREAKING CHANGE: ${commit_state.breaking_title}`)
-      : `BREAKING CHANGE: ${commit_state.breaking_title}`;
-    commit_string += `\n\n${title}`;
+    commit_string += `\n\n${style.breaking_title(`BREAKING CHANGE: ${commit_state.breaking_title}`)}`;
   }
 
   if (commit_state.breaking_body) {
-    const body = colorize
-      ? color.red(commit_state.breaking_body)
-      : commit_state.breaking_body;
-    commit_string += `\n\n${body}`;
+    commit_string += `\n\n${style.breaking_body(commit_state.breaking_body)}`;
   }
 
   if (commit_state.deprecates_title) {
-    const title = colorize
-      ? color.yellow(`DEPRECATED: ${commit_state.deprecates_title}`)
-      : `DEPRECATED: ${commit_state.deprecates_title}`;
-    commit_string += `\n\n${title}`;
+    commit_string += `\n\n${style.deprecated_title(`DEPRECATED: ${commit_state.deprecates_title}`)}`;
   }
 
   if (commit_state.deprecates_body) {
-    const body = colorize
-      ? color.yellow(commit_state.deprecates_body)
-      : commit_state.deprecates_body;
-    commit_string += `\n\n${body}`;
+    commit_string += `\n\n${style.deprecated_body(commit_state.deprecates_body)}`;
   }
 
   if (commit_state.custom_footer) {
-    const temp = commit_state.custom_footer.split("\\n");
-    const res = temp
-      .map((value) => (colorize ? color.reset(value.trim()) : value.trim()))
+    const res = commit_state.custom_footer
+      .split("\\n")
+      .map((value) => style.footer(value.trim()))
       .join("\n");
     commit_string += `\n\n${res}`;
   }
 
   if (commit_state.closes && commit_state.ticket) {
-    commit_string += colorize
-      ? `\n\n${color.reset(commit_state.closes)} ${color.magenta(commit_state.ticket)}`
-      : `\n\n${commit_state.closes} ${commit_state.ticket}`;
+    commit_string += `\n\n${style.closes(commit_state.closes)} ${style.ticket(commit_state.ticket)}`;
   }
 
   if (include_trailer && commit_state.trailer) {
-    commit_string += colorize
-      ? `\n\n${color.dim(commit_state.trailer)}`
-      : `\n\n${commit_state.trailer}`;
+    commit_string += `\n\n${style.trailer(commit_state.trailer)}`;
   }
 
   if (escape_quotes) {

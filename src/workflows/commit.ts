@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+import color from "picocolors";
 import { parse, safeParse } from "valibot";
 import { action_error } from "../errors";
 import {
@@ -18,6 +19,8 @@ import { infer_not_interactive } from "../utils/infer";
 import type { CommitResult } from "../utils/json-payload";
 import { dry_run_message } from "../utils/messages";
 import { create_strict_commit_state } from "../utils/no-interactive-validation";
+import { render_commit_preview } from "../utils/preview/render";
+import { preview_style } from "../utils/preview/style";
 import { CommitState } from "../valibot-state";
 import { with_result, type ActionOutcome } from "./outcome";
 
@@ -83,7 +86,7 @@ const commit = Effect.fnUntraced(function* (
         build_commit_string({
           commit_state: state,
           config,
-          colorize: true,
+          style: preview_style(color),
           include_trailer: true,
         }),
         "Commit Preview",
@@ -146,6 +149,7 @@ function plan_commit(
       config,
       include_trailer: true,
     }),
+    preview: mode.json ? render_commit_preview({ state, config }) : null,
     git_command: command.join(" "),
     git_argv: ["git", ...repo.git_options, ...args],
     git_cwd: repo.cwd,
