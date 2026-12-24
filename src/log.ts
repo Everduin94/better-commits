@@ -1,4 +1,5 @@
 import * as p from "@clack/prompts";
+import color from "picocolors";
 
 /**
  * Everything a human reads goes to stderr: logs, prompt frames, notes.
@@ -50,4 +51,20 @@ export function log_outro(message: string): void {
 export function clear_screen(): void {
   if (!USER_OUTPUT.isTTY) return;
   USER_OUTPUT.write("\u001b[2J\u001b[0;0H");
+}
+
+/**
+ * A commit preview. "guide" lines go inside the flow's guide, the first one on
+ * a step marker, like a log step. "self" is the theme's own picture, guide
+ * included.
+ */
+export function log_preview(text: string, frame: "guide" | "self"): void {
+  if (frame === "self") {
+    USER_OUTPUT.write(`${text}\n`);
+    return;
+  }
+  p.log.message(text.split("\n"), {
+    symbol: color.green(p.S_STEP_SUBMIT),
+    output: USER_OUTPUT,
+  });
 }

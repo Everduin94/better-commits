@@ -174,7 +174,7 @@ export const Config = v.object({
   confirm_with_editor: v.optional(v.boolean(), false),
   confirm_commit: v.optional(v.boolean(), true),
   print_commit_output: v.optional(v.boolean(), true),
-  preview_theme: v.optional(v.picklist(PREVIEW_THEME_NAMES), "default"),
+  preview_theme: v.optional(v.picklist(PREVIEW_THEME_NAMES), "note"),
   branch_pre_commands: v.optional(v.array(v.string()), []),
   branch_post_commands: v.optional(v.array(v.string()), []),
   worktree_pre_commands: v.optional(v.array(v.string()), []),

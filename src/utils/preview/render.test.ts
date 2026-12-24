@@ -69,7 +69,7 @@ describe("render_commit_preview", () => {
     expect(result.success).toBe(false);
   });
 
-  it("defaults to the default theme", () => {
-    expect(parse(Config, {}).preview_theme).toBe("default");
+  it("defaults to the note theme, the look the preview always had", () => {
+    expect(parse(Config, {}).preview_theme).toBe("note");
   });
 });

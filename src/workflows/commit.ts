@@ -19,8 +19,10 @@ import { infer_not_interactive } from "../utils/infer";
 import type { CommitResult } from "../utils/json-payload";
 import { dry_run_message } from "../utils/messages";
 import { create_strict_commit_state } from "../utils/no-interactive-validation";
-import { render_commit_preview } from "../utils/preview/render";
-import { preview_style } from "../utils/preview/style";
+import {
+  render_commit_preview,
+  render_interactive_preview,
+} from "../utils/preview/render";
 import { CommitState } from "../valibot-state";
 import { with_result, type ActionOutcome } from "./outcome";
 
@@ -82,15 +84,11 @@ const commit = Effect.fnUntraced(function* (
   const editor = mode.interactive && config.confirm_with_editor;
   if (!editor) {
     if (config.print_commit_output) {
-      yield* terminal.note(
-        build_commit_string({
-          commit_state: state,
-          config,
-          style: preview_style(color),
-          include_trailer: true,
-        }),
-        "Commit Preview",
+      const preview = render_interactive_preview(
+        { state, config, columns: yield* terminal.columns },
+        color,
       );
+      yield* terminal.preview(preview.text, preview.frame);
     }
     if (mode.interactive && config.confirm_commit) {
       const proceed = yield* terminal.confirm(

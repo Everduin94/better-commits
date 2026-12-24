@@ -83,6 +83,8 @@ export function fake_services() {
     banner: vi.fn<Terminal["Service"]["banner"]>(() => Effect.void),
     log: vi.fn<Terminal["Service"]["log"]>(() => Effect.void),
     note: vi.fn<Terminal["Service"]["note"]>(() => Effect.void),
+    preview: vi.fn<Terminal["Service"]["preview"]>(() => Effect.void),
+    columns: Effect.succeed(80),
     diagnostic: vi.fn<Terminal["Service"]["diagnostic"]>(() => Effect.void),
     confirm: vi.fn<Terminal["Service"]["confirm"]>(() => Effect.succeed(true)),
     text: vi.fn<Terminal["Service"]["text"]>(({ initialValue }) =>

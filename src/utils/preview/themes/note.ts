@@ -1,46 +1,44 @@
-import { stripVTControlCharacters } from "node:util";
 import {
   S_BAR,
   S_BAR_H,
+  S_CONNECT_LEFT,
   S_CORNER_BOTTOM_LEFT,
   S_CORNER_BOTTOM_RIGHT,
   S_CORNER_TOP_RIGHT,
   S_STEP_SUBMIT,
 } from "@clack/prompts";
+import { width, wrap } from "../layout";
 import type { PreviewTheme } from "../theme";
-import { default_theme } from "./default";
+import { colored_message } from "./default";
 
 const TITLE = "Commit Preview";
-const graphemes = new Intl.Segmenter();
-// Emoji and East Asian wide characters take two terminal columns.
-const WIDE =
-  /\p{Extended_Pictographic}|[\u1100-\u115f\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\u4e00-\u9fff\ua000-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/u;
-
-function width(text: string): number {
-  let columns = 0;
-  for (const { segment } of graphemes.segment(stripVTControlCharacters(text)))
-    columns += WIDE.test(segment) ? 2 : 1;
-  return columns;
-}
 
 /**
- * The default message in the frame of the interactive Commit Preview (Clack's
- * note), closed at the bottom since there's no prompt below it.
+ * Clack's `note`, drawn by the theme. Interactively it joins the guide above
+ * and below it exactly like Clack's (same rows, same widths, same wrapping);
+ * in JSON it's a closed box.
  */
 export const note_theme: PreviewTheme = {
-  description: "The default message in a box like the interactive preview",
+  description: "The message in a box that joins the prompts, like Clack's note",
+  frame: "self",
   render(input, colors) {
-    const lines = ["", ...default_theme.render(input, colors).split("\n"), ""];
-    // Two spaces of padding on each side of the widest line.
-    const inner = Math.max(width(TITLE), ...lines.map(width)) + 4;
+    const interactive = input.surface === "interactive";
+    const message = wrap(colored_message(input, colors), input.columns - 6);
+    const lines = ["", ...message.split("\n"), ""];
+    const title = width(TITLE);
+    const len = Math.max(...lines.map(width), title) + 2;
     const bar = colors.gray(S_BAR);
-    const rule = (length: number) => S_BAR_H.repeat(length);
-    return [
-      `${colors.green(S_STEP_SUBMIT)}  ${colors.reset(TITLE)} ${colors.gray(rule(inner - width(TITLE) - 3) + S_CORNER_TOP_RIGHT)}`,
-      ...lines.map(
-        (line) => `${bar}  ${line}${" ".repeat(inner - 2 - width(line))}${bar}`,
-      ),
-      colors.gray(S_CORNER_BOTTOM_LEFT + rule(inner) + S_CORNER_BOTTOM_RIGHT),
-    ].join("\n");
+    const rows = lines.map(
+      (line) => `${bar}  ${line}${" ".repeat(len - width(line))}${bar}`,
+    );
+    const top = `${colors.green(S_STEP_SUBMIT)}  ${colors.reset(TITLE)} ${colors.gray(
+      S_BAR_H.repeat(Math.max(len - title - 1, 1)) + S_CORNER_TOP_RIGHT,
+    )}`;
+    const corner = interactive ? S_CONNECT_LEFT : S_CORNER_BOTTOM_LEFT;
+    const bottom = colors.gray(
+      corner + S_BAR_H.repeat(len + 2) + S_CORNER_BOTTOM_RIGHT,
+    );
+    const lead = interactive ? [bar] : [];
+    return [...lead, top, ...rows, bottom].join("\n");
   },
 };

@@ -148,6 +148,8 @@ describe("git_add", () => {
           banner: () => Effect.void,
           log: () => Effect.void,
           note: () => Effect.void,
+          preview: () => Effect.void,
+          columns: Effect.succeed(80),
           diagnostic: () => Effect.void,
           can_prompt: Effect.succeed(false),
           confirm: () => Effect.die("unexpected prompt"),
