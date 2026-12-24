@@ -37,6 +37,7 @@ describe("build_commit_payload", () => {
     expect(payload.result).toEqual({
       message: null,
       planned_message: "feat: add json",
+      preview: null,
       git_command: "",
       git_argv: [],
       git_cwd: "",

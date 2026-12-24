@@ -47,7 +47,7 @@ describe("commit JSON result", () => {
     };
     const program = run_commit(config, input, repository, scripting);
     expect(fake.git).not.toHaveBeenCalled();
-    expect(fake.terminal.note).not.toHaveBeenCalled();
+    expect(fake.terminal.preview).not.toHaveBeenCalled();
 
     const outcome = await fake.run(program);
     expect(outcome.error).toBeUndefined();
@@ -68,9 +68,9 @@ describe("commit JSON result", () => {
       "capture",
       undefined,
     );
-    expect(fake.terminal.note).toHaveBeenCalledWith(
+    expect(fake.terminal.preview).toHaveBeenCalledWith(
       expect.stringContaining("keep $HOME"),
-      "Commit Preview",
+      "self",
     );
     expect(fake.terminal.confirm).not.toHaveBeenCalled();
     expect(fake.cache.get).not.toHaveBeenCalled();
@@ -86,6 +86,7 @@ describe("commit JSON result", () => {
     expect(outcome.result).toMatchObject({
       committed: false,
       planned_message: planned,
+      preview: { theme: "note", ansi: expect.stringContaining("\u001b[") },
       git_argv: expect.arrayContaining(["--dry-run", "--porcelain"]),
     });
     expect(fake.git.mock.calls.map(([, args]) => args[0])).not.toContain(
@@ -145,7 +146,7 @@ describe("commit JSON result", () => {
     expect(outcome.error?.message).toContain(message);
     expect(outcome.result).toBeUndefined();
     expect(fake.git).toHaveBeenCalledTimes(2);
-    expect(fake.terminal.note).not.toHaveBeenCalled();
+    expect(fake.terminal.preview).not.toHaveBeenCalled();
   });
 });
 
@@ -175,9 +176,19 @@ describe("commit human path", () => {
       "terminal",
       "/bin/bash",
     );
-    expect(fake.terminal.note).not.toHaveBeenCalled();
+    expect(fake.terminal.preview).not.toHaveBeenCalled();
     expect(fake.terminal.confirm).not.toHaveBeenCalled();
     expect(fake.cache.clear).not.toHaveBeenCalled();
+  });
+
+  it("leaves the JSON preview out of human mode", async () => {
+    const outcome = await fake.run(
+      run_commit(parse(Config, minimal), input, repo, {
+        ...human,
+        interactive: true,
+      }),
+    );
+    expect(outcome.result?.preview).toBeNull();
   });
 
   it("does not mutate or clear the cache after a cancelled confirmation", async () => {

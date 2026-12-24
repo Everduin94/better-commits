@@ -1,6 +1,6 @@
 import type { Writable } from "node:stream";
 import * as p from "@clack/prompts";
-import { wrapTextWithPrefix } from "@clack/core";
+import { getColumns, wrapTextWithPrefix } from "@clack/core";
 import { Context, Effect, Layer, Schema } from "effect";
 import color from "picocolors";
 import { error_message } from "../errors";
@@ -12,6 +12,7 @@ import {
   log_intro,
   log_note,
   log_outro,
+  log_preview,
   log_step,
   log_success,
   log_warning,
@@ -56,6 +57,8 @@ export class Terminal extends Context.Service<
     banner(name: string): Effect.Effect<void>;
     log(level: keyof typeof logs, message: string): Effect.Effect<void>;
     note(message: string, title: string): Effect.Effect<void>;
+    preview(text: string, frame: "guide" | "self"): Effect.Effect<void>;
+    readonly columns: Effect.Effect<number>;
     diagnostic(text: string): Effect.Effect<void>;
     readonly can_prompt: Effect.Effect<boolean>;
     confirm(message: string, initial_value?: boolean): PromptEffect<boolean>;
@@ -79,6 +82,8 @@ export class Terminal extends Context.Service<
     log: (level, message) => Effect.sync(() => logs[level](message)),
     note: (message, title) =>
       Effect.sync(() => log_note(message, title, { format: (line) => line })),
+    preview: (text, frame) => Effect.sync(() => log_preview(text, frame)),
+    columns: Effect.sync(() => getColumns(USER_OUTPUT)),
     diagnostic: (text) =>
       Effect.sync(() => {
         USER_OUTPUT.write(text);

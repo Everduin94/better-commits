@@ -271,6 +271,10 @@ To create a **repository-specific config**, navigate to the root of your project
   // Pretty-print the final commit preview before execution
   "print_commit_output": true,
 
+  // How the commit preview looks, in the prompts and in --json output (result.preview)
+  // - "note": a box (as before) | "default": the message | "compact" | "summary" | "card"
+  "preview_theme": "note",
+
   /* BRANCH FIELDS */
   // Optional shell commands to run before / after creating branches or worktrees
   // - Variables: {{USER}}, {{TYPE}}, {{SCOPE}}, {{DESCRIPTION}}, {{TICKET}}, {{BRANCH-VERSION}}, {{CHECKOUT}}
@@ -565,7 +569,7 @@ better-commits --json --type feat --scope cli --title "add parser" | jq -er 'sel
 }
 ```
 
-- **Commit:** `planned_message` is the generated preview. After a real commit, `message` is read from Git (including hook edits, without trailing newlines) and `sha` is the full object ID. On a dry run, `message` and `sha` are `null` and `committed` is `false`. `branch` is `null` on detached HEAD.
+- **Commit:** `planned_message` is the generated preview. `preview` is `{ theme, ansi }`: the same message with ANSI colors, laid out by the `preview_theme` config, for a person to read. The prompts use the same theme before "Confirm Commit?". Themes: `"note"` (default, a box like the prompts always showed), `"default"` (the message), `"compact"`, `"summary"` and `"card"`. See [Troubleshooting: preview colors](#troubleshooting-preview-colors-show-as-34m). After a real commit, `message` is read from Git (including hook edits, without trailing newlines) and `sha` is the full object ID. On a dry run, `message` and `sha` are `null` and `committed` is `false`. `branch` is `null` on detached HEAD.
 - **Pull request:** `command` is `pull-request`. A plan includes the title, body, selected template and its source.
 - **Branch/worktree:** The result includes `branch`, `checkout`, and an absolute `worktree_path` (or `null` for a branch checkout). `created` means Git created a branch; `worktree_created` means Git added a worktree, even if the branch already existed. Both are `false` in a dry run, and either can be `null` if Git fails and the effect cannot be verified. `would_create_branch` indicates that the planned command includes `-b`.
 - **Handoff:** On success, `better-branch` and `better-commits` add `handoff`, the next command and its flags. `inferred` flags are already filled, so pass one only to change it. `required` is what you still need, like `{ "flag": "--title", "max_length": 54 }`, and `optional` is the rest. A flag can also list `choices` (`repeatable` for a checklist), other flags it `requires`, or the `description` from a PR template comment. `handoff` is `null` on a dry run, with `--version`, or when `ok` is false. If the checkout, config or template can't be read, `handoff.error` says why; the result and exit status don't change.
@@ -576,6 +580,12 @@ better-commits --json --type feat --scope cli --title "add parser" | jq -er 'sel
 - **Interruption:** On POSIX, SIGINT (exit 130) or SIGTERM (exit 143) may leave stdout empty. This is not rollback: a commit or checkout may already have changed Git state.
 
 Prompts, logs, and human-mode Git output go to stderr. `--help` still prints text to stdout; `--version` alone prints to stderr, while `--json --version` returns the JSON envelope with `state` and `result` set to `null`.
+
+### Troubleshooting: preview colors show as `[34m…`
+
+`result.preview.ansi` is the commit preview with ANSI colors. Some models can't write the escape character (`0x1b`), so it's dropped before the text reaches the terminal and only `[34m…[0m` is left. Models that can write it (e.g. GPT) show color.
+
+Smallest fix: restore it where the text is displayed, by replacing each `\[(\d{1,3}(;\d{1,3})*)m` with the escape character followed by the match. Or print `result.planned_message`, which has no colors.
 
 ---
 

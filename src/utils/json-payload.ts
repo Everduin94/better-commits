@@ -1,6 +1,7 @@
 import { InferOutput } from "valibot";
 import { BranchState, CommitState } from "../valibot-state";
 import type { Handoff } from "./handoff";
+import type { CommitPreview } from "./preview/render";
 
 export const JSON_SCHEMA_VERSION = 1;
 
@@ -20,6 +21,8 @@ type GitResult = {
 export type CommitResult = GitResult & {
   message: string | null;
   planned_message: string;
+  /** planned_message styled by the configured theme, with ANSI colors. */
+  preview: CommitPreview | null;
   committed: boolean;
   sha: string | null;
   branch: string | null;
@@ -76,6 +79,7 @@ const EMPTY_COMMIT_RESULT: CommitResult = {
   ...EMPTY_GIT_RESULT,
   message: null,
   planned_message: "",
+  preview: null,
   committed: false,
   sha: null,
   branch: null,

@@ -1,5 +1,6 @@
 import * as v from "valibot";
 import { PR_TYPE_PATTERN, is_template_path } from "./utils/pr/selection";
+import { PREVIEW_THEME_NAMES } from "./utils/preview/theme";
 import {
   BRANCH_ORDER_DEFAULTS,
   CUSTOM_SCOPE_KEY,
@@ -173,6 +174,7 @@ export const Config = v.object({
   confirm_with_editor: v.optional(v.boolean(), false),
   confirm_commit: v.optional(v.boolean(), true),
   print_commit_output: v.optional(v.boolean(), true),
+  preview_theme: v.optional(v.picklist(PREVIEW_THEME_NAMES), "note"),
   branch_pre_commands: v.optional(v.array(v.string()), []),
   branch_post_commands: v.optional(v.array(v.string()), []),
   worktree_pre_commands: v.optional(v.array(v.string()), []),

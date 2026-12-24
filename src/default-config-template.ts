@@ -181,6 +181,10 @@ export const DEFAULT_CONFIG_TEMPLATE = `{
   // Pretty-print the final commit preview before execution
   "print_commit_output": true,
 
+  // How the commit preview looks, in the prompts and in --json output (result.preview)
+  // - "note": a box (as before) | "default": the message | "compact" | "summary" | "card"
+  "preview_theme": "note",
+
   /* BRANCH FIELDS */
   // Optional shell commands to run before / after creating branches or worktrees
   // - Variables: {{USER}}, {{TYPE}}, {{SCOPE}}, {{DESCRIPTION}}, {{TICKET}}, {{BRANCH-VERSION}}, {{CHECKOUT}}
