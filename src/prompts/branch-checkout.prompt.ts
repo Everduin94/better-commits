@@ -3,6 +3,7 @@ import { BranchRunnable } from "./branch-runnable";
 import { V_BRANCH_ACTIONS } from "../valibot-consts";
 import * as p from "@clack/prompts";
 import { BRANCH_ACTION_OPTIONS } from "../utils";
+import { branch_flags } from "../branch-args";
 
 export class BranchCheckoutPrompt extends BranchRunnable {
   async run(): Promise<void> {
@@ -27,7 +28,9 @@ export class BranchCheckoutPrompt extends BranchRunnable {
   }
 
   get #initival_values() {
-    return this.branch_state.checkout || this.config.branch_action_default;
+    return (
+      branch_flags.branch_state.checkout || this.config.branch_action_default
+    );
   }
 
   #post_run_effects(value: InferOutput<typeof V_BRANCH_ACTIONS>) {
